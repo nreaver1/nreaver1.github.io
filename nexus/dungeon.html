@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NEXUS // Dungeon</title>
+  <link rel="preconnect" href="https://qlckogwtpfznjsnjpqlx.supabase.co" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <script src="js/nexus-demo.js?v=26c00c6e"></script>
+  <script src="js/nexus-auth.js?v=d48892dc"></script>
+  <script src="js/nexus-config.js?v=3eceb2f5"></script>
+  <script src="js/nexus-utils.js?v=3ebf81ca"></script>
+  <script src="js/nexus-cite.js?v=29a8deb3"></script>
+  <script src="js/nexus-live.js?v=16acaebe"></script>
+  <link rel="icon" type="image/x-icon" href="assets/favicon.ico" />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/nexus.css?v=5323cad5" />
+</head>
+<body class="has-sidenav page-dungeon">
+
+<div id="loadingOverlay">
+  <div class="loading-text">LOADING…</div>
+</div>
+
+<div id="nexus-nav-root"></div>
+
+<header>
+  <div class="brand">
+    <div class="brand-top">⚙ nexus // pathfinder</div>
+    <div class="brand-name" id="dungeonTitle">DUNGEON</div>
+    <div class="brand-sub">every door, every step</div>
+  </div>
+  <div class="header-actions">
+    <button class="btn btn-primary" data-action="new-dungeon">+ New Dungeon</button>
+  </div>
+</header>
+
+<div class="hline"></div>
+
+<main>
+  <div class="cb-tabs" id="dgTabs" role="tablist"></div>
+  <div id="dgBody"></div>
+</main>
+
+<!-- DUNGEON MODAL (new / rename) -->
+<div class="modal-backdrop" id="dungeonModal">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-header">
+      <span class="modal-title" id="dungeonModalTitle">🌀 NEW DUNGEON</span>
+      <button class="btn-icon" data-action="close-modals">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field"><label for="dgName">Name</label><input type="text" id="dgName" maxlength="80" placeholder="The Backrooms" /></div>
+      <div class="field"><label for="dgNotes">Notes <span class="optional">optional</span></label><textarea id="dgNotes" data-cite placeholder="Rules of the place, what we're looking for… ^npc-slug works"></textarea></div>
+      <div class="hint-text" id="dgNewHint">Starts with an Entrance room, and the party standing in it.</div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" id="btnDeleteDungeon" data-action="delete-dungeon" style="margin-right:auto">Delete</button>
+      <button class="btn btn-ghost" data-action="close-modals">Cancel</button>
+      <button class="btn btn-primary" id="btnSaveDungeon" data-action="save-dungeon">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ROOM MODAL (edit) -->
+<div class="modal-backdrop" id="roomModal">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-header">
+      <span class="modal-title" id="roomModalTitle">✎ EDIT ROOM</span>
+      <button class="btn-icon" data-action="close-modals">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field-row">
+        <div class="field"><label for="rmName">Name <span class="optional">optional</span></label><input type="text" id="rmName" maxlength="80" /></div>
+        <div class="field" style="max-width:170px"><label for="rmStatus">Marker</label><select id="rmStatus"></select></div>
+      </div>
+      <div class="field-row" id="rmWhereRow">
+        <div class="field"><label for="rmParent">Entered from</label><select id="rmParent"></select></div>
+        <div class="field" style="max-width:140px"><label for="rmDoor">Through door</label><select id="rmDoor"></select></div>
+      </div>
+      <div class="hint-text" id="rmWhereHint">Wrong door or wrong room? Change it here; every room beyond this one moves with it.</div>
+      <div class="field"><label for="rmNotes">Notes</label><textarea id="rmNotes" data-cite rows="5" placeholder="What's in here… ^npc-slug works"></textarea></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-danger" id="btnDeleteRoom" data-action="delete-room-modal" style="margin-right:auto">Delete</button>
+      <button class="btn btn-ghost" data-action="close-modals">Cancel</button>
+      <button class="btn btn-primary" id="btnSaveRoom" data-action="save-room">Save Room</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════════════════════
+let dungeons   = [];   // dungeons rows
+let rooms      = [];   // dungeon_rooms rows (every dungeon)
+let activeId   = null; // dungeon on screen
+let selectedId = null; // room shown in the side panel (null = where the party is)
+let editingRoomId    = null;
+let editingDungeonId = null;   // null = creating a new one
+let zoom       = 1;
+let trailOpen  = false;
+let roomFilter = '';
+let tablesMissing = false;
+
+const DG_ACTIVE_KEY = 'nexus_dungeon_active';
+const DG_ZOOM_KEY   = 'nexus_dungeon_zoom';
+
+// Map geometry (SVG units at zoom 1)
+const DG_NODE_W = 148, DG_NODE_H = 58, DG_COL = 172, DG_ROW = 112, DG_PAD = 36;
+
+function showLoading(on) {
+  const el = document.getElementById('loadingOverlay');
+  if (el) el.style.display = on ? 'flex' : 'none';
+}
+
+// ══════════════════════════════════════════════════════════════
+//  BOOT
+// ══════════════════════════════════════════════════════════════
+async function boot() {
+  showLoading(true);
+  let guarded = false;
+  try {
+    await Promise.all([
+      loadModuleSettings(),
+      loadTerms().catch(() => {}),
+      loadData(false),
+      loadCiteNpcs(),
+    ]);
+    buildSidenav('dungeon.html');
+    applyModuleVisibility();
+    applyReadOnlyBanner();
+    if (!enforceModuleGuard('dungeon')) { guarded = true; return; }
+    document.getElementById('dungeonTitle').textContent = t('dungeon').toUpperCase();
+    activeId = pickInitialDungeon();
+    try { zoom = clampZoom(parseFloat(localStorage.getItem(DG_ZOOM_KEY)) || 1); } catch(e) {}
+  } catch(e) {
+    console.error(e);
+    showToast('Could not load dungeon data — check your Supabase config.');
+  } finally {
+    if (!guarded) showLoading(false);
+  }
+  wireEvents();
+  render();
+  centerOnParty(false);
+
+  // Someone else's edits show up without a reload (js/nexus-live.js)
+  nexusLive(['dungeons', 'dungeon_rooms'], async () => {
+    await loadData(true);
+    if (!dungeons.some(d => d.id === activeId)) activeId = pickInitialDungeon();
+    if (selectedId && !rooms.some(r => r.id === selectedId)) selectedId = null;
+    render();
+  });
+}
+
+// quiet = live refresh: no toast, rethrow so the old data stays on screen
+async function loadData(quiet) {
+  try {
+    const [dRows, rRows] = await Promise.all([
+      db.select('dungeons', { order: 'created_at.asc' }),
+      db.select('dungeon_rooms', { order: 'step.asc' }),
+    ]);
+    dungeons = dRows.map(d => ({ ...d, trail: dungeonPruneTrail(d.trail, []) }));
+    rooms = rRows;
+    tablesMissing = false;
+  } catch(e) {
+    if (quiet) throw e;
+    console.error(e);
+    tablesMissing = true;
+    dungeons = []; rooms = [];
+    showToast('Dungeon tables missing — run sql/supabase_dungeon.sql in Supabase.');
+  }
+}
+
+// ?dungeon=<id> wins, then this browser's last one, then the newest
+function pickInitialDungeon() {
+  const fromUrl = new URLSearchParams(location.search).get('dungeon');
+  let fromStore = null;
+  try { fromStore = localStorage.getItem(DG_ACTIVE_KEY); } catch(e) {}
+  for (const id of [fromUrl, fromStore]) {
+    if (id && dungeons.some(d => d.id === id)) return id;
+  }
+  return dungeons.length ? dungeons[dungeons.length - 1].id : null;
+}
+
+function selectDungeon(id) {
+  if (!dungeons.some(d => d.id === id)) return;
+  activeId = id;
+  selectedId = null;
+  try { localStorage.setItem(DG_ACTIVE_KEY, id); } catch(e) {}
+  const url = new URL(location.href);
+  url.searchParams.set('dungeon', id);
+  history.replaceState(null, '', url);
+  render();
+  centerOnParty(false);
+}
+
+// ══════════════════════════════════════════════════════════════
+//  LOOKUPS
+// ══════════════════════════════════════════════════════════════
+function activeDungeon() { return dungeons.find(d => d.id === activeId) || null; }
+function dungeonRooms(id = activeId) { return rooms.filter(r => r.dungeon_id === id); }
+function roomById(id) { return rooms.find(r => r.id === id) || null; }
+
+// Where the party stands; falls back to the last trail entry, then the entrance
+function partyRoom(d = activeDungeon()) {
+  if (!d) return null;
+  const list = dungeonRooms(d.id);
+  const ids = [d.current_room_id, d.trail[d.trail.length - 1]];
+  for (const id of ids) {
+    const r = list.find(x => x.id === id);
+    if (r) return r;
+  }
+  return list.find(r => !r.parent_id) || list[0] || null;
+}
+
+function panelRoom() {
+  const list = dungeonRooms();
+  return list.find(r => r.id === selectedId) || partyRoom();
+}
+
+function statusIcon(room) {
+  return (DUNGEON_STATUS[room.status] || DUNGEON_STATUS['']).icon;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  RENDER
+// ══════════════════════════════════════════════════════════════
+function render() {
+  renderTabs();
+  const body = document.getElementById('dgBody');
+  const d = activeDungeon();
+  if (tablesMissing) {
+    body.innerHTML = `<div class="empty-state"><span class="ei">🌀</span><p>Dungeon tables missing</p>
+      <div class="hint-text">Run sql/supabase_dungeon.sql in the Supabase SQL Editor, then reload.</div></div>`;
+    return;
+  }
+  if (!d) {
+    body.innerHTML = `<div class="empty-state"><span class="ei">🌀</span><p>No dungeons mapped yet</p>
+      <button class="btn btn-cyan" data-action="new-dungeon" style="margin-top:1rem">+ Start mapping a dungeon</button></div>`;
+    return;
+  }
+  const scroller = document.getElementById('dgMapScroll');
+  const keep = scroller ? { left: scroller.scrollLeft, top: scroller.scrollTop } : null;
+
+  body.innerHTML = `
+    <div class="dg-layout">
+      <section class="dg-map-panel">
+        <div class="dg-map-bar">
+          <span class="section-title">Map</span>
+          <span class="dg-map-stats">${mapStatsHtml(d)}</span>
+          <span class="dg-map-tools">
+            <button class="btn-icon" data-action="zoom-out" title="Zoom out">−</button>
+            <span class="dg-zoom-val">${Math.round(zoom * 100)}%</span>
+            <button class="btn-icon" data-action="zoom-in" title="Zoom in">+</button>
+            <button class="btn btn-ghost btn-sm" data-action="center-party" title="Scroll to the party">⌖ Party</button>
+          </span>
+        </div>
+        <div class="dg-map-scroll" id="dgMapScroll">${mapSvg(d)}</div>
+        <div class="dg-legend">
+          <span><i class="dg-lg dg-lg-here"></i>Party</span>
+          <span><i class="dg-lg dg-lg-route"></i>Route from entrance</span>
+          <span><i class="dg-lg dg-lg-loop"></i>Loops back</span>
+          <span><i class="dg-pip-key dg-pip-open"></i>Untried door</span>
+          <span><i class="dg-pip-key dg-pip-room"></i>Explored</span>
+          <span><i class="dg-pip-key dg-pip-locked"></i>Locked / blocked</span>
+          <span class="dg-keys">Keys: ← ↑ → doors · B back · U undo</span>
+        </div>
+      </section>
+      <aside class="dg-side">
+        ${roomPanelHtml(d)}
+        ${trailHtml(d)}
+      </aside>
+    </div>
+    ${roomListHtml(d)}`;
+
+  const next = document.getElementById('dgMapScroll');
+  if (keep && next) { next.scrollLeft = keep.left; next.scrollTop = keep.top; }
+}
+
+function renderTabs() {
+  const el = document.getElementById('dgTabs');
+  if (!dungeons.length) { el.innerHTML = ''; return; }
+  el.innerHTML = dungeons.map(d => {
+    const n = dungeonRooms(d.id).length;
+    return `<button class="cb-tab${d.id === activeId ? ' active' : ''}" role="tab" data-action="select-dungeon" data-id="${d.id}">
+      🌀 <span>${esc(d.name)}</span> <span class="cb-tab-count">${n}</span></button>`;
+  }).join('') +
+  (activeDungeon() ? `<button class="btn-icon dg-tab-edit" data-action="edit-dungeon" title="Rename / delete this dungeon">✎</button>` : '');
+}
+
+function mapStatsHtml(d) {
+  const list = dungeonRooms(d.id);
+  const untried = list.reduce((n, r) => n + DUNGEON_DOORS.filter(door => dungeonDoorState(list, r, door).kind === 'open').length, 0);
+  return `${list.length} rooms · ${Math.max(0, d.trail.length - 1)} steps · ${untried} untried doors`;
+}
+
+// ── The map (SVG tree) ────────────────────────────────────────
+function mapSvg(d) {
+  const list   = dungeonRooms(d.id);
+  const here   = partyRoom(d);
+  const shown  = panelRoom();
+  const layout = dungeonLayout(list);
+  const visits = dungeonVisitCounts(d.trail);
+  const onRoute = new Set(here ? dungeonPathTo(list, here.id).map(r => r.id) : []);
+  const W = Math.max(1, layout.cols) * DG_COL + DG_PAD * 2;
+  const H = Math.max(1, layout.rows) * DG_ROW + DG_PAD * 2 - (DG_ROW - DG_NODE_H) + 24;
+  const cx = id => DG_PAD + layout.pos[id].x * DG_COL + DG_COL / 2;
+  const cy = id => DG_PAD + 18 + layout.pos[id].y * DG_ROW;
+  const pipX = (id, door) => cx(id) - DG_NODE_W / 2 + DG_NODE_W * (DUNGEON_DOORS.indexOf(door) + 1) / 4;
+
+  const edges = [], loops = [], nodes = [];
+  for (const r of list) {
+    const x = cx(r.id), y = cy(r.id);
+    // Edge from the door it came through
+    if (r.parent_id && layout.pos[r.parent_id] && DUNGEON_DOORS.includes(r.door)) {
+      const sx = pipX(r.parent_id, r.door), sy = cy(r.parent_id) + DG_NODE_H;
+      const mid = (sy + y) / 2;
+      const cls = onRoute.has(r.id) && onRoute.has(r.parent_id) ? ' dg-edge-route' : '';
+      edges.push(`<path class="dg-edge${cls}" d="M${sx},${sy} C${sx},${mid} ${x},${mid} ${x},${y}"/>`);
+    }
+    // Loop doors: dashed curve to the room it led back to
+    for (const door of DUNGEON_DOORS) {
+      const st = dungeonDoorState(list, r, door);
+      if (st.kind !== 'loop' || !layout.pos[st.room.id]) continue;
+      const sx = pipX(r.id, door), sy = y + DG_NODE_H;
+      const tx = cx(st.room.id) + DG_NODE_W / 2, ty = cy(st.room.id) + DG_NODE_H / 2;
+      const bend = Math.max(60, Math.abs(sx - tx) / 2);
+      loops.push(`<path class="dg-loop" d="M${sx},${sy} C${sx},${sy + 50} ${tx + bend},${ty} ${tx},${ty}" marker-end="url(#dgArrow)"><title>${esc(dungeonRoomLabel(r))} ${DUNGEON_DOOR_LABELS[door]} → ${esc(dungeonRoomLabel(st.room))}</title></path>`);
+    }
+    // Node
+    const cls = ['dg-node'];
+    if (here && r.id === here.id) cls.push('dg-node-here');
+    if (shown && r.id === shown.id) cls.push('dg-node-sel');
+    if (onRoute.has(r.id)) cls.push('dg-node-route');
+    if (r.status) cls.push('dg-st-' + r.status);
+    const label = dungeonRoomLabel(r);
+    const short = label.length > 17 ? label.slice(0, 16) + '…' : label;
+    const n = visits[r.id] || 0;
+    const pips = DUNGEON_DOORS.map((door, i) => {
+      const kind = dungeonDoorState(list, r, door).kind;
+      const px = DG_NODE_W * (i + 1) / 4;
+      return `<circle class="dg-pip dg-pip-${kind}" cx="${px}" cy="${DG_NODE_H}" r="5"/>` +
+             `<text class="dg-pip-letter" x="${px}" y="${DG_NODE_H - 9}">${DUNGEON_DOOR_SHORT[door]}</text>`;
+    }).join('');
+    nodes.push(`<g class="${cls.join(' ')}" data-action="select-room" data-id="${r.id}" transform="translate(${x - DG_NODE_W / 2},${y})">
+      <title>${esc(label)}${r.notes ? '\n' + esc(r.notes.slice(0, 200)) : ''}</title>
+      <rect class="dg-node-box" width="${DG_NODE_W}" height="${DG_NODE_H}" rx="4"/>
+      <text class="dg-node-step" x="8" y="15">#${esc(r.step)}${n > 1 ? ` · ×${n}` : ''}</text>
+      <text class="dg-node-icon" x="${DG_NODE_W - 8}" y="16">${statusIcon(r)}</text>
+      <text class="dg-node-name" x="8" y="34">${esc(short)}</text>
+      ${pips}
+      ${here && r.id === here.id ? `<text class="dg-here-tag" x="${DG_NODE_W / 2}" y="-6">▼ PARTY</text>` : ''}
+    </g>`);
+  }
+  return `<svg class="dg-map" width="${W * zoom}" height="${H * zoom}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Dungeon map">
+    <defs><marker id="dgArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="dg-arrow"/></marker></defs>
+    <g>${edges.join('')}</g><g>${loops.join('')}</g><g>${nodes.join('')}</g>
+  </svg>`;
+}
+
+// ── Side panel: the selected room and its three doors ─────────
+function roomPanelHtml(d) {
+  const list = dungeonRooms(d.id);
+  const room = panelRoom();
+  const here = partyRoom(d);
+  if (!room) return `<div class="dg-card"><div class="hint-text">This dungeon has no rooms. Delete it and start again.</div></div>`;
+  const isHere = here && room.id === here.id;
+  const parent = room.parent_id ? roomById(room.parent_id) : null;
+  const route = dungeonRoute(list, room.id);
+  const st = DUNGEON_STATUS[room.status] || DUNGEON_STATUS[''];
+
+  const doors = DUNGEON_DOORS.map(door => {
+    const s = dungeonDoorState(list, room, door);
+    const arrow = { left: '◀', center: '▲', right: '▶' }[door];
+    let to, cls = 'dg-door-' + s.kind;
+    if (s.kind === 'room')        to = `→ #${esc(s.room.step)} ${esc(dungeonRoomLabel(s.room))}`;
+    else if (s.kind === 'loop')   to = `↺ back to #${esc(s.room.step)} ${esc(dungeonRoomLabel(s.room))}`;
+    else if (s.kind === 'locked') to = '🔒 Locked';
+    else if (s.kind === 'blocked') to = '🧱 Blocked';
+    else                          to = 'Untried — go through';
+    const markSel = s.kind === 'room' ? '' : doorMarkSelect(list, room, door, s);
+    return `<div class="dg-door ${cls}">
+      <button class="dg-door-btn" data-action="go-door" data-door="${door}" title="${isHere ? 'Go through' : 'Move the party here, then through'} the ${DUNGEON_DOOR_LABELS[door].toLowerCase()} door">
+        <span class="dg-door-dir">${arrow} ${DUNGEON_DOOR_LABELS[door]}</span>
+        <span class="dg-door-to">${to}</span>
+      </button>
+      ${markSel}
+    </div>`;
+  }).join('');
+
+  return `<div class="dg-card${isHere ? ' dg-card-here' : ''}">
+    <div class="dg-room-kicker">${isHere ? '▼ The party is here' : `Viewing · party is in #${esc(here ? here.step : '?')} ${esc(here ? dungeonRoomLabel(here) : '')}`}</div>
+    <div class="dg-room-title">
+      <span class="dg-room-step">#${esc(room.step)}</span>
+      <span class="dg-room-name">${esc(dungeonRoomLabel(room))}</span>
+      ${room.status ? `<span class="dg-status-chip dg-st-${room.status}">${st.icon} ${st.label}</span>` : ''}
+    </div>
+    <div class="dg-room-from">${parent
+      ? `Entered through the <b>${esc(DUNGEON_DOOR_LABELS[room.door] || '?')}</b> door of #${esc(parent.step)} ${esc(dungeonRoomLabel(parent))}`
+      : 'Where the party came in'}</div>
+    <div class="dg-route" title="Doors taken from the entrance">
+      <span class="dg-route-start">Entrance</span>${route.map(l => `<span class="dg-route-step">${l}</span>`).join('')}
+    </div>
+    <div class="dg-room-actions">
+      ${isHere ? '' : `<button class="btn btn-cyan btn-sm" data-action="move-here" data-id="${room.id}">⌖ Party is here</button>`}
+      <button class="btn btn-ghost btn-sm" data-action="edit-room" data-id="${room.id}">✎ Edit</button>
+      ${isHere ? '' : `<button class="btn btn-ghost btn-sm" data-action="show-party">Back to party</button>`}
+    </div>
+    <div class="dg-doors">${doors}</div>
+    <div class="field">
+      <label for="dgQuickNotes">Notes</label>
+      <textarea id="dgQuickNotes" data-cite data-id="${room.id}" rows="3" placeholder="Quick details — saved when you click away">${esc(room.notes || '')}</textarea>
+    </div>
+    <div class="dg-move-row">
+      <button class="btn btn-ghost btn-sm" data-action="go-back" ${here && here.parent_id ? '' : 'disabled'} title="Back to the room the party came from (B)">⤺ Back a room</button>
+      <button class="btn btn-ghost btn-sm" data-action="undo-step" ${d.trail.length > 1 ? '' : 'disabled'} title="Take back the last move (U)">↶ Undo last step</button>
+    </div>
+  </div>`;
+}
+
+// Mark an untried door: locked, blocked, or "loops back to" a known room
+function doorMarkSelect(list, room, door, s) {
+  const cur = s.kind === 'loop' ? 'loop:' + s.room.id : (s.kind === 'open' ? '' : s.kind);
+  const loopOpts = list.filter(r => r.id !== room.id)
+    .map(r => `<option value="loop:${r.id}"${cur === 'loop:' + r.id ? ' selected' : ''}>↺ Leads back to #${esc(r.step)} ${esc(dungeonRoomLabel(r))}</option>`).join('');
+  return `<select class="dg-door-mark" data-door="${door}" aria-label="${DUNGEON_DOOR_LABELS[door]} door mark">
+    <option value=""${cur === '' ? ' selected' : ''}>Untried</option>
+    <option value="locked"${cur === 'locked' ? ' selected' : ''}>🔒 Locked</option>
+    <option value="blocked"${cur === 'blocked' ? ' selected' : ''}>🧱 Blocked / wall</option>
+    ${loopOpts ? `<optgroup label="Loops back to">${loopOpts}</optgroup>` : ''}
+  </select>`;
+}
+
+// ── Steps taken ───────────────────────────────────────────────
+function trailHtml(d) {
+  const list = dungeonRooms(d.id);
+  const steps = d.trail.map((id, i) => ({ i, room: list.find(r => r.id === id) })).filter(s => s.room);
+  if (!steps.length) return '';
+  const shown = trailOpen ? steps : steps.slice(-12);
+  const rows = shown.slice().reverse().map(({ i, room }) => {
+    const prev = i > 0 ? list.find(r => r.id === d.trail[i - 1]) : null;
+    let how = 'start';
+    if (prev) {
+      if (room.parent_id === prev.id) how = DUNGEON_DOOR_LABELS[room.door] || 'door';
+      else if (prev.parent_id === room.id) how = 'back';
+      else {
+        const loop = DUNGEON_DOORS.find(door => dungeonDoorMark(prev, door)?.to === room.id);
+        how = loop ? `${DUNGEON_DOOR_SHORT[loop]} ↺ loop` : 'jump';
+      }
+    }
+    return `<li data-action="select-room" data-id="${room.id}">
+      <span class="dg-trail-n">${i + 1}</span>
+      <span class="dg-trail-how">${esc(how)}</span>
+      <span class="dg-trail-room">#${esc(room.step)} ${esc(dungeonRoomLabel(room))}</span></li>`;
+  }).join('');
+  return `<div class="dg-card">
+    <div class="dg-card-head"><span class="section-title">Steps taken</span><span class="dg-map-stats">${steps.length}</span></div>
+    <ol class="dg-trail">${rows}</ol>
+    ${steps.length > 12 ? `<button class="btn btn-ghost btn-sm" data-action="toggle-trail">${trailOpen ? 'Show recent' : `Show all ${steps.length}`}</button>` : ''}
+  </div>`;
+}
+
+// ── Every room, in discovery order, with notes ────────────────
+function roomListHtml(d) {
+  const list = dungeonRooms(d.id);
+  const q = roomFilter.trim().toLowerCase();
+  const hits = list.filter(r => !q || [dungeonRoomLabel(r), r.notes, (DUNGEON_STATUS[r.status] || {}).label]
+    .some(v => String(v || '').toLowerCase().includes(q)));
+  const here = partyRoom(d);
+  const rows = hits.map(r => `<tr class="${here && r.id === here.id ? 'dg-row-here' : ''}">
+      <td class="dg-col-step">#${esc(r.step)}</td>
+      <td><button class="dg-link" data-action="select-room" data-id="${r.id}">${esc(dungeonRoomLabel(r))}</button>
+        ${r.status ? `<span class="dg-status-chip dg-st-${r.status}">${statusIcon(r)} ${(DUNGEON_STATUS[r.status] || {}).label || ''}</span>` : ''}</td>
+      <td class="dg-col-route">${dungeonRoute(list, r.id).join(' ') || '—'}</td>
+      <td class="dg-col-notes">${r.notes ? renderWithCitations(r.notes) : '<span class="dg-dim">—</span>'}</td>
+      <td class="dg-col-act">
+        <button class="btn-icon" data-action="edit-room" data-id="${r.id}" title="Edit">✎</button>
+        ${r.parent_id ? `<button class="btn-icon delete" data-action="delete-room" data-id="${r.id}" title="Delete">✕</button>` : ''}
+      </td></tr>`).join('');
+  return `<section class="dg-card dg-rooms">
+    <div class="dg-card-head">
+      <span class="section-title">Rooms</span>
+      <input type="text" id="dgRoomFilter" class="dg-filter" placeholder="Search names, notes, markers…" value="${esc(roomFilter)}" />
+    </div>
+    ${d.notes ? `<div class="dg-dungeon-notes">${renderWithCitations(d.notes)}</div>` : ''}
+    <div class="dg-table-wrap"><table class="dg-table">
+      <thead><tr><th>#</th><th>Room</th><th>Route</th><th>Notes</th><th></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="5" class="dg-dim">No rooms match.</td></tr>`}</tbody>
+    </table></div>
+  </section>`;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  MAP VIEW (zoom / centre / drag to pan)
+// ══════════════════════════════════════════════════════════════
+function clampZoom(z) { return Math.min(1.6, Math.max(0.4, Math.round(z * 10) / 10)); }
+
+function setZoom(z) {
+  const sc = document.getElementById('dgMapScroll');
+  const ratio = clampZoom(z) / zoom;
+  const mid = sc ? { x: (sc.scrollLeft + sc.clientWidth / 2) * ratio, y: (sc.scrollTop + sc.clientHeight / 2) * ratio } : null;
+  zoom = clampZoom(z);
+  try { localStorage.setItem(DG_ZOOM_KEY, String(zoom)); } catch(e) {}
+  render();
+  const next = document.getElementById('dgMapScroll');
+  if (next && mid) { next.scrollLeft = mid.x - next.clientWidth / 2; next.scrollTop = mid.y - next.clientHeight / 2; }
+}
+
+function centerOnParty(smooth = true) {
+  const sc = document.getElementById('dgMapScroll');
+  const here = partyRoom();
+  if (!sc || !here) return;
+  const node = sc.querySelector(`.dg-node[data-id="${here.id}"]`);
+  if (!node) return;
+  const box = node.getBoundingClientRect(), outer = sc.getBoundingClientRect();
+  sc.scrollTo({
+    left: sc.scrollLeft + box.left - outer.left - (sc.clientWidth - box.width) / 2,
+    top:  sc.scrollTop + box.top - outer.top - (sc.clientHeight - box.height) / 2,
+    behavior: smooth ? 'smooth' : 'auto',
+  });
+}
+
+// Keep the party in view after a move, without yanking the map if it already is
+function keepPartyInView() {
+  const sc = document.getElementById('dgMapScroll');
+  const here = partyRoom();
+  const node = sc && here && sc.querySelector(`.dg-node[data-id="${here.id}"]`);
+  if (!node) return;
+  const b = node.getBoundingClientRect(), o = sc.getBoundingClientRect();
+  if (b.left < o.left || b.right > o.right || b.top < o.top || b.bottom > o.bottom) centerOnParty(true);
+}
+
+function wirePan() {
+  let drag = null;
+  document.addEventListener('pointerdown', e => {
+    const sc = e.target.closest('#dgMapScroll');
+    if (!sc || e.button !== 0) return;
+    drag = { sc, x: e.clientX, y: e.clientY, left: sc.scrollLeft, top: sc.scrollTop, moved: false };
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    drag.sc.classList.add('dg-panning');
+    drag.sc.scrollLeft = drag.left - dx;
+    drag.sc.scrollTop  = drag.top - dy;
+  });
+  document.addEventListener('pointerup', () => {
+    if (drag && drag.moved) {
+      drag.sc.classList.remove('dg-panning');
+      // swallow the click that ends a drag, so it doesn't select a room
+      document.addEventListener('click', ev => { ev.stopPropagation(); ev.preventDefault(); }, { capture: true, once: true });
+    }
+    drag = null;
+  });
+}
+
+// ══════════════════════════════════════════════════════════════
+//  MOVING THE PARTY
+// ══════════════════════════════════════════════════════════════
+async function saveDungeonRow(d, changes) {
+  await db.update('dungeons', d.id, changes);
+  Object.assign(d, changes);
+}
+
+// Put the party in a room (adds a step to the trail)
+async function moveParty(roomId, opts = {}) {
+  const d = activeDungeon();
+  if (!d || !roomById(roomId)) return;
+  const trail = dungeonPushTrail(d.trail, roomId);
+  await saveDungeonRow(d, { current_room_id: roomId, trail });
+  selectedId = null;
+  render();
+  keepPartyInView();
+  if (opts.toast) showToast(opts.toast);
+}
+
+async function goDoor(door) {
+  if (!(await nexusGate())) return;
+  const d = activeDungeon();
+  const from = panelRoom();
+  if (!d || !from || !DUNGEON_DOORS.includes(door)) return;
+  const list = dungeonRooms(d.id);
+  const s = dungeonDoorState(list, from, door);
+  try {
+    // From a room the party isn't in: walk there first, so the trail stays honest
+    const here = partyRoom(d);
+    if (here && here.id !== from.id) d.trail = dungeonPushTrail(d.trail, from.id);
+
+    if (s.kind === 'room' || s.kind === 'loop') {
+      await moveParty(s.room.id, { toast: s.kind === 'loop' ? `↺ Looped back to ${dungeonRoomLabel(s.room)}` : '' });
+      return;
+    }
+    if (s.kind === 'locked' || s.kind === 'blocked') {
+      const ok = await nexusConfirm({
+        title: `${DUNGEON_DOOR_LABELS[door]} door is marked ${s.kind}`,
+        message: 'Go through it anyway? This clears the mark and maps a new room behind it.',
+        confirmLabel: 'Go through', danger: false,
+      });
+      if (!ok) return;
+    }
+    const room = {
+      id: uid(), dungeon_id: d.id, parent_id: from.id, door,
+      step: dungeonNextStep(list), name: '', status: '', notes: '', doors: {},
+    };
+    await db.insert('dungeon_rooms', room);
+    rooms.push({ ...room, created_at: new Date().toISOString() });
+    if (dungeonDoorMark(from, door)) await clearDoorMark(from, door);
+    await moveParty(room.id, { toast: `Mapped #${room.step} through the ${DUNGEON_DOOR_LABELS[door].toLowerCase()} door` });
+    setTimeout(() => document.getElementById('dgQuickNotes')?.focus(), 30);
+  } catch(e) {
+    console.error(e);
+    showToast('Could not save the move — check your connection.');
+    await reloadQuietly();
+  }
+}
+
+async function clearDoorMark(room, door) {
+  const doors = { ...(room.doors || {}) };
+  delete doors[door];
+  await db.update('dungeon_rooms', room.id, { doors });
+  room.doors = doors;
+}
+
+async function setDoorMark(door, value) {
+  if (!(await nexusGate())) { render(); return; }
+  const room = panelRoom();
+  if (!room || !DUNGEON_DOORS.includes(door)) return;
+  const doors = { ...(room.doors || {}) };
+  if (!value) delete doors[door];
+  else if (value.startsWith('loop:')) {
+    const to = value.slice(5);
+    if (!isSafeId(to) || !roomById(to)) return;
+    doors[door] = { mark: 'loop', to };
+  } else if (DUNGEON_MARKS[value]) doors[door] = { mark: value };
+  try {
+    await db.update('dungeon_rooms', room.id, { doors });
+    room.doors = doors;
+    render();
+  } catch(e) {
+    console.error(e);
+    showToast('Could not save the door.');
+    render();
+  }
+}
+
+async function goBack() {
+  if (!(await nexusGate())) return;
+  const here = partyRoom();
+  if (!here || !here.parent_id || !roomById(here.parent_id)) { showToast('Already at the entrance'); return; }
+  try { await moveParty(here.parent_id); }
+  catch(e) { console.error(e); showToast('Could not save the move.'); }
+}
+
+async function jumpTo(roomId) {
+  if (!(await nexusGate())) return;
+  const room = roomById(roomId);
+  if (!room) return;
+  try { await moveParty(roomId, { toast: `Party moved to ${dungeonRoomLabel(room)}` }); }
+  catch(e) { console.error(e); showToast('Could not save the move.'); }
+}
+
+async function undoStep() {
+  if (!(await nexusGate())) return;
+  const d = activeDungeon();
+  if (!d) return;
+  const u = dungeonUndo(d.trail, dungeonRooms(d.id));
+  if (!u) { showToast('Nothing to undo'); return; }
+  try {
+    const gone = u.removeId ? roomById(u.removeId) : null;
+    await saveDungeonRow(d, { current_room_id: u.current, trail: u.trail });
+    if (gone) {
+      await db.delete('dungeon_rooms', gone.id);
+      rooms = rooms.filter(r => r.id !== gone.id);
+    }
+    selectedId = null;
+    render();
+    keepPartyInView();
+    showToast(gone ? `Undone: ${dungeonRoomLabel(gone)} removed from the map` : 'Undone: last step taken back');
+  } catch(e) {
+    console.error(e);
+    showToast('Undo failed — check your connection.');
+    await reloadQuietly();
+  }
+}
+
+async function reloadQuietly() {
+  try { await loadData(true); } catch(e) {}
+  render();
+}
+
+// ══════════════════════════════════════════════════════════════
+//  ROOMS — notes, edit, delete
+// ══════════════════════════════════════════════════════════════
+async function saveQuickNotes(el) {
+  const room = roomById(el.dataset.id);
+  if (!room || (room.notes || '') === el.value) return;
+  if (!(await nexusGate())) { el.value = room.notes || ''; return; }
+  try {
+    await db.update('dungeon_rooms', room.id, { notes: el.value });
+    room.notes = el.value;
+    showToast('Notes saved');
+    // Don't pull focus out of whatever field the user clicked into next
+    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) render();
+  } catch(e) {
+    console.error(e);
+    showToast('Could not save the notes.');
+  }
+}
+
+function openRoomModal(id) {
+  const room = roomById(id);
+  if (!room) return;
+  editingRoomId = id;
+  const list = dungeonRooms(room.dungeon_id);
+  document.getElementById('roomModalTitle').textContent = `✎ #${room.step} ${dungeonRoomLabel(room).toUpperCase()}`;
+  document.getElementById('rmName').value = room.name || '';
+  document.getElementById('rmName').placeholder = room.parent_id ? `Room ${room.step}` : 'Entrance';
+  document.getElementById('rmStatus').innerHTML = Object.entries(DUNGEON_STATUS)
+    .map(([k, v]) => `<option value="${k}"${(room.status || '') === k ? ' selected' : ''}>${v.icon} ${v.label}</option>`).join('');
+  document.getElementById('rmNotes').value = room.notes || '';
+
+  // Entrance can't move; everything else can be re-hung under any room outside its own branch
+  const isRoot = !room.parent_id;
+  document.getElementById('rmWhereRow').style.display  = isRoot ? 'none' : '';
+  document.getElementById('rmWhereHint').style.display = isRoot ? 'none' : '';
+  document.getElementById('btnDeleteRoom').style.display = isRoot ? 'none' : '';
+  if (!isRoot) {
+    const below = dungeonSubtreeIds(list, room.id);
+    document.getElementById('rmParent').innerHTML = list.filter(r => !below.has(r.id))
+      .map(r => `<option value="${r.id}"${r.id === room.parent_id ? ' selected' : ''}>#${esc(r.step)} ${esc(dungeonRoomLabel(r))}</option>`).join('');
+    fillDoorSelect();
+  }
+  document.getElementById('roomModal').classList.add('open');
+  setTimeout(() => document.getElementById('rmName').focus(), 50);
+}
+
+function fillDoorSelect() {
+  const room = roomById(editingRoomId);
+  if (!room) return;
+  const parentId = document.getElementById('rmParent').value;
+  const free = dungeonFreeDoors(dungeonRooms(room.dungeon_id), parentId, room.id);
+  const sel = document.getElementById('rmDoor');
+  const keep = parentId === room.parent_id ? room.door : sel.value;
+  sel.innerHTML = DUNGEON_DOORS.map(door => {
+    const ok = free.includes(door);
+    return `<option value="${door}"${ok ? '' : ' disabled'}${door === keep && ok ? ' selected' : ''}>${DUNGEON_DOOR_LABELS[door]}${ok ? '' : ' (taken)'}</option>`;
+  }).join('');
+  if (!free.includes(sel.value) && free.length) sel.value = free[0];
+}
+
+async function saveRoom() {
+  if (!(await nexusGate())) return;
+  const room = roomById(editingRoomId);
+  if (!room) return;
+  const changes = {
+    name:   document.getElementById('rmName').value.trim(),
+    status: document.getElementById('rmStatus').value,
+    notes:  document.getElementById('rmNotes').value,
+  };
+  if (!DUNGEON_STATUS[changes.status]) changes.status = '';
+  let newParent = null;
+  if (room.parent_id) {
+    const parentId = document.getElementById('rmParent').value;
+    const door     = document.getElementById('rmDoor').value;
+    const list     = dungeonRooms(room.dungeon_id);
+    if (!list.some(r => r.id === parentId) || dungeonSubtreeIds(list, room.id).has(parentId)) {
+      showToast('Pick a room outside this branch'); return;
+    }
+    if (!dungeonFreeDoors(list, parentId, room.id).includes(door)) {
+      showToast(`That room's doors are all mapped`); return;
+    }
+    if (parentId !== room.parent_id || door !== room.door) {
+      changes.parent_id = parentId; changes.door = door;
+      newParent = roomById(parentId);
+    }
+  }
+  const btn = document.getElementById('btnSaveRoom');
+  setLoading(btn, true);
+  try {
+    await db.update('dungeon_rooms', room.id, changes);
+    Object.assign(room, changes);
+    // A door that now leads somewhere can't also be marked locked/loop
+    if (newParent && dungeonDoorMark(newParent, changes.door)) await clearDoorMark(newParent, changes.door);
+    closeModals();
+    render();
+    showToast('Room saved');
+  } catch(e) {
+    console.error(e);
+    showToast('Could not save the room.');
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+async function deleteRoom(id) {
+  if (!(await nexusGate())) return;
+  const room = roomById(id);
+  const d = room && dungeons.find(x => x.id === room.dungeon_id);
+  if (!room || !d || !room.parent_id) return;
+  const list = dungeonRooms(d.id);
+  const gone = dungeonSubtreeIds(list, id);
+  const extra = gone.size - 1;
+  const ok = await nexusConfirm({
+    title: 'Delete room',
+    name: `#${room.step} ${dungeonRoomLabel(room)}`,
+    message: extra
+      ? `This also deletes the ${extra} room${extra === 1 ? '' : 's'} mapped beyond it, and takes them out of the steps taken.`
+      : 'It is taken out of the map and the steps taken.',
+    confirmLabel: 'Delete',
+  });
+  if (!ok) return;
+  try {
+    await db.deleteWhere('dungeon_rooms', `id=in.(${[...gone].join(',')})`);
+    rooms = rooms.filter(r => !gone.has(r.id));
+    // Loops that pointed into the deleted branch go back to "untried"
+    for (const r of dungeonRooms(d.id)) {
+      const doors = dungeonDoorsWithout(r.doors, gone);
+      if (doors) { await db.update('dungeon_rooms', r.id, { doors }); r.doors = doors; }
+    }
+    const trail = dungeonPruneTrail(d.trail, gone);
+    const current = gone.has(d.current_room_id) ? room.parent_id : d.current_room_id;
+    if (trail[trail.length - 1] !== current) trail.push(current);
+    await saveDungeonRow(d, { trail, current_room_id: current });
+    if (gone.has(selectedId)) selectedId = null;
+    closeModals();
+    render();
+    showToast(extra ? `Deleted ${gone.size} rooms` : 'Room deleted');
+  } catch(e) {
+    console.error(e);
+    showToast('Delete failed — check your connection.');
+    await reloadQuietly();
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+//  DUNGEONS — new, rename, delete
+// ══════════════════════════════════════════════════════════════
+function openDungeonModal(id) {
+  const d = id ? dungeons.find(x => x.id === id) : null;
+  editingDungeonId = d ? d.id : null;
+  document.getElementById('dungeonModalTitle').textContent = d ? '✎ EDIT DUNGEON' : '🌀 NEW DUNGEON';
+  document.getElementById('dgName').value  = d ? d.name : '';
+  document.getElementById('dgNotes').value = d ? (d.notes || '') : '';
+  document.getElementById('dgNewHint').style.display = d ? 'none' : '';
+  document.getElementById('btnDeleteDungeon').style.display = d ? '' : 'none';
+  document.getElementById('dungeonModal').classList.add('open');
+  setTimeout(() => document.getElementById('dgName').focus(), 50);
+}
+
+async function saveDungeon() {
+  if (!(await nexusGate())) return;
+  const name  = document.getElementById('dgName').value.trim();
+  const notes = document.getElementById('dgNotes').value;
+  if (!name) { showToast('Give the dungeon a name'); return; }
+  const btn = document.getElementById('btnSaveDungeon');
+  setLoading(btn, true);
+  try {
+    if (editingDungeonId) {
+      const d = dungeons.find(x => x.id === editingDungeonId);
+      if (d) await saveDungeonRow(d, { name, notes });
+    } else {
+      const entrance = uid();
+      const d = { id: uid(), name, notes, current_room_id: entrance, trail: [entrance] };
+      await db.insert('dungeons', d);
+      const room = { id: entrance, dungeon_id: d.id, parent_id: null, door: null, step: 1, name: 'Entrance', status: '', notes: '', doors: {} };
+      await db.insert('dungeon_rooms', room);
+      dungeons.push({ ...d, created_at: new Date().toISOString() });
+      rooms.push(room);
+      activeId = d.id;
+      try { localStorage.setItem(DG_ACTIVE_KEY, d.id); } catch(e) {}
+    }
+    closeModals();
+    selectedId = null;
+    render();
+    showToast(editingDungeonId ? 'Dungeon saved' : `${name}: the party stands at the entrance`);
+  } catch(e) {
+    console.error(e);
+    showToast('Could not save the dungeon.');
+    await reloadQuietly();
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+async function deleteDungeon() {
+  if (!(await nexusGate())) return;
+  const d = dungeons.find(x => x.id === editingDungeonId);
+  if (!d) return;
+  const n = dungeonRooms(d.id).length;
+  const ok = await nexusConfirm({
+    title: 'Delete dungeon',
+    name: d.name,
+    message: `The whole map goes: ${n} room${n === 1 ? '' : 's'}, their notes and every step taken. This cannot be undone.`,
+    confirmLabel: 'Delete',
+  });
+  if (!ok) return;
+  try {
+    await db.delete('dungeons', d.id);   // rooms cascade
+    dungeons = dungeons.filter(x => x.id !== d.id);
+    rooms = rooms.filter(r => r.dungeon_id !== d.id);
+    activeId = pickInitialDungeon();
+    closeModals();
+    render();
+    showToast('Dungeon deleted');
+  } catch(e) {
+    console.error(e);
+    showToast('Delete failed — check your connection.');
+  }
+}
+
+function closeModals() {
+  document.getElementById('roomModal').classList.remove('open');
+  document.getElementById('dungeonModal').classList.remove('open');
+  editingRoomId = null;
+}
+
+// ══════════════════════════════════════════════════════════════
+//  EVENTS
+// ══════════════════════════════════════════════════════════════
+function wireEvents() {
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-action]');
+    if (!el || el.disabled) return;
+    const id = el.dataset.id;
+    switch (el.dataset.action) {
+      case 'select-dungeon': selectDungeon(id); break;
+      case 'new-dungeon':    openDungeonModal(null); break;
+      case 'edit-dungeon':   openDungeonModal(activeId); break;
+      case 'save-dungeon':   saveDungeon(); break;
+      case 'delete-dungeon': deleteDungeon(); break;
+      case 'select-room':    selectedId = id; render(); break;
+      case 'show-party':     selectedId = null; render(); centerOnParty(true); break;
+      case 'move-here':      jumpTo(id); break;
+      case 'go-door':        goDoor(el.dataset.door); break;
+      case 'go-back':        goBack(); break;
+      case 'undo-step':      undoStep(); break;
+      case 'edit-room':      openRoomModal(id); break;
+      case 'save-room':      saveRoom(); break;
+      case 'delete-room':    deleteRoom(id); break;
+      case 'delete-room-modal': deleteRoom(editingRoomId); break;
+      case 'close-modals':   closeModals(); break;
+      case 'zoom-in':        setZoom(zoom + 0.1); break;
+      case 'zoom-out':       setZoom(zoom - 0.1); break;
+      case 'center-party':   centerOnParty(true); break;
+      case 'toggle-trail':   trailOpen = !trailOpen; render(); break;
+    }
+  });
+  document.addEventListener('change', e => {
+    if (e.target.matches('.dg-door-mark')) setDoorMark(e.target.dataset.door, e.target.value);
+    if (e.target.id === 'rmParent') fillDoorSelect();
+  });
+  document.addEventListener('focusout', e => {
+    if (e.target.id === 'dgQuickNotes') saveQuickNotes(e.target);
+  });
+  document.addEventListener('input', e => {
+    if (e.target.id !== 'dgRoomFilter') return;
+    roomFilter = e.target.value;
+    const pos = e.target.selectionStart;
+    render();
+    const f = document.getElementById('dgRoomFilter');
+    f.focus(); f.setSelectionRange(pos, pos);
+  });
+  for (const id of ['roomModal', 'dungeonModal']) {
+    document.getElementById(id).addEventListener('click', e => {
+      if (e.target.id === id) closeModals();
+    });
+  }
+  // Keyboard: arrows go through doors of the room in the panel, B = back, U = undo
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeModals(); return; }
+    const anyOpen = document.querySelector('.modal-backdrop.open');
+    if (anyOpen) {
+      if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
+        if (anyOpen.id === 'roomModal') saveRoom();
+        if (anyOpen.id === 'dungeonModal') saveDungeon();
+      }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
+    if (!activeDungeon()) return;
+    const door = { ArrowLeft: 'left', ArrowUp: 'center', ArrowRight: 'right' }[e.key];
+    if (door) { e.preventDefault(); goDoor(door); }
+    else if (e.key === 'b' || e.key === 'B') goBack();
+    else if (e.key === 'u' || e.key === 'U') undoStep();
+  });
+  wirePan();
+}
+
+boot();
+</script>
+
+</body>
+</html>

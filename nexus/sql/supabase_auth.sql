@@ -67,7 +67,8 @@ declare t text;
 begin
   foreach t in array array[
     'party_members', 'loot_items', 'treasury_currencies', 'treasury_ledger',
-    'session_log', 'session_events', 'npcs', 'combat_options', 'campaign_library'
+    'session_log', 'session_events', 'npcs', 'combat_options', 'campaign_library',
+    'dungeons', 'dungeon_rooms'
   ] loop
     execute format('drop policy if exists "public_all" on public.%I', t);
     execute format('drop policy if exists "nexus read" on public.%I', t);

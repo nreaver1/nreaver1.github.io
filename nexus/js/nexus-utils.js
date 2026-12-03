@@ -79,7 +79,8 @@ function safeCssColor(v) {
 }
 
 // Columns that hold another row's id
-const ROW_REF_COLUMNS = ['member_id', 'loot_item_id', 'session_id', 'first_seen'];
+const ROW_REF_COLUMNS = ['member_id', 'loot_item_id', 'session_id', 'first_seen',
+                         'dungeon_id', 'parent_id', 'current_room_id'];
 
 /**
  * cleanDbRows(rows, table?) → rows
@@ -1069,6 +1070,209 @@ function citeMatches(npcs, term, limit = 8) {
 
 
 // ══════════════════════════════════════════════════════════════
+//  DUNGEON MAP  (dungeon.html)
+//  Rooms form a tree: each room has three doors (left, center,
+//  right). A door leads to a child room (dungeon_rooms.parent_id +
+//  door), or carries a mark in the room's `doors` JSONB:
+//    { left: { mark: 'locked' }, right: { mark: 'loop', to: '<room id>' } }
+//  A loop is a door that led back to a room already on the map.
+//  dungeons.trail is every room the party stood in, in order.
+// ══════════════════════════════════════════════════════════════
+
+const DUNGEON_DOORS       = ['left', 'center', 'right'];
+const DUNGEON_DOOR_LABELS = { left: 'Left', center: 'Center', right: 'Right' };
+const DUNGEON_DOOR_SHORT  = { left: 'L', center: 'C', right: 'R' };
+const DUNGEON_MARKS = {
+  locked:  { label: 'Locked',       icon: '🔒' },
+  blocked: { label: 'Blocked/wall', icon: '🧱' },
+  loop:    { label: 'Loops back',   icon: '↺' },
+};
+const DUNGEON_STATUS = {
+  '':       { label: 'Unmarked', icon: ''   },
+  safe:     { label: 'Safe',     icon: '🛡️' },
+  danger:   { label: 'Danger',   icon: '☠️' },
+  loot:     { label: 'Loot',     icon: '💎' },
+  puzzle:   { label: 'Puzzle',   icon: '🧩' },
+  npc:      { label: 'NPC',      icon: '🗣️' },
+  exit:     { label: 'Exit',     icon: '🚪' },
+  dead_end: { label: 'Dead end', icon: '⛔' },
+};
+const DUNGEON_TRAIL_MAX = 1000;
+
+/** Display name: the room's own name, else "Room <step>". */
+function dungeonRoomLabel(room) {
+  if (!room) return 'Unknown room';
+  const name = String(room.name || '').trim();
+  if (name) return name;
+  return room.parent_id ? `Room ${room.step ?? '?'}` : 'Entrance';
+}
+
+/** A door's saved mark, cleaned: { mark, to? } or null. */
+function dungeonDoorMark(room, door) {
+  const m = room && room.doors && typeof room.doors === 'object' ? room.doors[door] : null;
+  if (!m || typeof m !== 'object' || !DUNGEON_MARKS[m.mark]) return null;
+  if (m.mark === 'loop') return isSafeId(m.to) ? { mark: 'loop', to: m.to } : null;
+  return { mark: m.mark };
+}
+
+/** Child rooms of a room, in door order (left, center, right), then step. */
+function dungeonChildren(rooms, id) {
+  const order = d => { const i = DUNGEON_DOORS.indexOf(d); return i < 0 ? 9 : i; };
+  return rooms.filter(r => r.parent_id === id && r.id !== id)
+    .sort((a, b) => order(a.door) - order(b.door) || (a.step || 0) - (b.step || 0));
+}
+
+/**
+ * What is behind one door of a room:
+ *   { kind: 'room', room } | { kind: 'loop', room } | { kind: 'locked' }
+ *   | { kind: 'blocked' } | { kind: 'open' } (not tried yet)
+ * A real child room wins over a mark. A loop whose target is gone is open.
+ */
+function dungeonDoorState(rooms, room, door) {
+  const child = rooms.find(r => r.parent_id === room.id && r.door === door && r.id !== room.id);
+  if (child) return { kind: 'room', room: child };
+  const m = dungeonDoorMark(room, door);
+  if (!m) return { kind: 'open' };
+  if (m.mark === 'loop') {
+    const target = rooms.find(r => r.id === m.to);
+    return target ? { kind: 'loop', room: target } : { kind: 'open' };
+  }
+  return { kind: m.mark };
+}
+
+/** Rooms from the entrance down to `id` (inclusive). Survives bad parent cycles. */
+function dungeonPathTo(rooms, id) {
+  const byId = new Map(rooms.map(r => [r.id, r]));
+  const path = [];
+  const seen = new Set();
+  let cur = byId.get(id);
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    path.unshift(cur);
+    cur = cur.parent_id ? byId.get(cur.parent_id) : null;
+  }
+  return path;
+}
+
+/** Route as door letters from the entrance, e.g. ['R', 'C', 'L']. */
+function dungeonRoute(rooms, id) {
+  return dungeonPathTo(rooms, id).slice(1).map(r => DUNGEON_DOOR_SHORT[r.door] || '?');
+}
+
+/** Ids of a room and everything below it. */
+function dungeonSubtreeIds(rooms, id) {
+  const out = new Set([id]);
+  const queue = [id];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const r of rooms) {
+      if (r.parent_id === cur && !out.has(r.id)) { out.add(r.id); queue.push(r.id); }
+    }
+  }
+  return out;
+}
+
+/** Doors of `parentId` that no other room uses (`exceptId` is the room being moved). */
+function dungeonFreeDoors(rooms, parentId, exceptId = null) {
+  return DUNGEON_DOORS.filter(d => !rooms.some(r => r.parent_id === parentId && r.door === d && r.id !== exceptId));
+}
+
+/** Step number for the next new room. */
+function dungeonNextStep(rooms) {
+  return rooms.reduce((m, r) => Math.max(m, Number(r.step) || 0), 0) + 1;
+}
+
+/** Trail without removed rooms, with back-to-back repeats collapsed. */
+function dungeonPruneTrail(trail, removedIds) {
+  const gone = removedIds instanceof Set ? removedIds : new Set(removedIds || []);
+  const out = [];
+  for (const id of Array.isArray(trail) ? trail : []) {
+    if (!isSafeId(id) || gone.has(id)) continue;
+    if (out[out.length - 1] !== id) out.push(id);
+  }
+  return out;
+}
+
+/** Trail with one more step (no repeat of the current room), capped in length. */
+function dungeonPushTrail(trail, id) {
+  const out = dungeonPruneTrail(trail, []);
+  if (out[out.length - 1] !== id) out.push(id);
+  return out.length > DUNGEON_TRAIL_MAX ? out.slice(out.length - DUNGEON_TRAIL_MAX) : out;
+}
+
+/** A room's doors JSONB without loop marks into removed rooms; null if nothing changed. */
+function dungeonDoorsWithout(doors, removedIds) {
+  if (!doors || typeof doors !== 'object') return null;
+  const gone = removedIds instanceof Set ? removedIds : new Set(removedIds || []);
+  let changed = false;
+  const out = {};
+  for (const [door, m] of Object.entries(doors)) {
+    if (m && m.mark === 'loop' && gone.has(m.to)) { changed = true; continue; }
+    out[door] = m;
+  }
+  return changed ? out : null;
+}
+
+/** How many times the trail entered each room: { id: n }. */
+function dungeonVisitCounts(trail) {
+  const out = {};
+  for (const id of Array.isArray(trail) ? trail : []) out[id] = (out[id] || 0) + 1;
+  return out;
+}
+
+/**
+ * Undo the last step. Returns null when there is nothing to undo, else
+ * { trail, current, removeId }. removeId is the room the step created,
+ * when it is safe to drop: the newest room, entered only that once, with
+ * nothing written on it, no rooms beyond it and no loop into it.
+ */
+function dungeonUndo(trail, rooms) {
+  const t = dungeonPruneTrail(trail, []);
+  if (t.length < 2) return null;
+  const last = t[t.length - 1];
+  const next = t.slice(0, -1);
+  const room = rooms.find(r => r.id === last);
+  const untouched = room && room.parent_id
+    && !String(room.name || '').trim() && !String(room.notes || '').trim() && !room.status
+    && !next.includes(last)
+    && !rooms.some(r => r.parent_id === last)
+    && !rooms.some(r => DUNGEON_DOORS.some(d => dungeonDoorMark(r, d)?.to === last))
+    && (Number(room.step) || 0) === dungeonNextStep(rooms) - 1;
+  return { trail: next, current: next[next.length - 1], removeId: untouched ? last : null };
+}
+
+/**
+ * Tree layout in grid units: { pos: { id: { x, y } }, cols, rows }.
+ * y is the depth below the entrance. A room with no children takes one
+ * column; a parent sits over the middle of its children, so a straight
+ * corridor stays one column wide no matter which doors it used.
+ */
+function dungeonLayout(rooms) {
+  const ids  = new Set(rooms.map(r => r.id));
+  const pos  = {};
+  const seen = new Set();
+  let next = 0, rows = 0;
+  const place = (room, depth) => {
+    seen.add(room.id);
+    rows = Math.max(rows, depth + 1);
+    const kids = dungeonChildren(rooms, room.id).filter(c => !seen.has(c.id));
+    kids.forEach(c => seen.add(c.id));
+    let x;
+    if (!kids.length) { x = next; next += 1; }
+    else {
+      const xs = kids.map(c => place(c, depth + 1));
+      x = (xs[0] + xs[xs.length - 1]) / 2;
+    }
+    pos[room.id] = { x, y: depth };
+    return x;
+  };
+  const byStep = [...rooms].sort((a, b) => (a.step || 0) - (b.step || 0));
+  for (const r of byStep) if (!(r.parent_id && ids.has(r.parent_id)) && !seen.has(r.id)) place(r, 0);
+  for (const r of byStep) if (!seen.has(r.id)) place(r, 0);   // parent cycle: show it anyway
+  return { pos, cols: next, rows };
+}
+
+// ══════════════════════════════════════════════════════════════
 //  TOAST NOTIFICATION
 //  showToast(msg, dur?)
 //
@@ -1112,6 +1316,7 @@ const NAV_LINKS = [
   { href: 'loot-tracker.html', icon: '⚔️', label: 'Loot Tracker' },
   { href: 'session-log.html',  icon: '📋', label: 'Session Log'  },
   { href: 'combat.html',       icon: '🗡️', label: 'Combat'       },
+  { href: 'dungeon.html',      icon: '🌀', label: 'Dungeon'      },
   { href: 'admin.html',        icon: '⚙',  label: 'Admin'        },
 ];
 
@@ -1122,6 +1327,7 @@ const NAV_MODULE_KEY = {
   'loot-tracker.html': 'lootTracker',
   'session-log.html':  'sessionLog',
   'combat.html':       'combat',
+  'dungeon.html':      'dungeon',
 };
 
 function buildSidenav(activeHref) {
@@ -1256,5 +1462,26 @@ if (typeof module !== 'undefined') {
     PORTRAIT_BUCKET,
     portraitObjectPath,
     portraitFileName,
+    DUNGEON_DOORS,
+    DUNGEON_DOOR_LABELS,
+    DUNGEON_DOOR_SHORT,
+    DUNGEON_MARKS,
+    DUNGEON_STATUS,
+    DUNGEON_TRAIL_MAX,
+    dungeonRoomLabel,
+    dungeonDoorMark,
+    dungeonChildren,
+    dungeonDoorState,
+    dungeonPathTo,
+    dungeonRoute,
+    dungeonSubtreeIds,
+    dungeonFreeDoors,
+    dungeonNextStep,
+    dungeonPruneTrail,
+    dungeonPushTrail,
+    dungeonDoorsWithout,
+    dungeonVisitCounts,
+    dungeonUndo,
+    dungeonLayout,
   };
 }

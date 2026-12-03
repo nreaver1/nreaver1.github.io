@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="icon" type="image/x-icon" href="assets/favicon.ico" />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/nexus.css?v=e3a6c4bc" />
+  <link rel="stylesheet" href="css/nexus.css?v=5323cad5" />
   
 </head>
 <body class="has-sidenav page-admin">
@@ -148,7 +148,7 @@
         <div class="snapshot-row">
           <div class="snapshot-action">
             <div class="snapshot-action-title">Export Everything</div>
-            <div class="snapshot-action-desc">Downloads a full snapshot of every table as one JSON file (party, treasury, loot, session log, NPCs, combat, campaign library and settings).</div>
+            <div class="snapshot-action-desc">Downloads a full snapshot of every table as one JSON file (party, treasury, loot, session log, NPCs, combat, campaign library, dungeon maps and settings).</div>
           </div>
           <button class="btn btn-cyan" id="btnExportSnapshot" onclick="exportSnapshot()">⬇ Export Snapshot</button>
         </div>
@@ -211,10 +211,10 @@
     </div><!-- /admin-main -->
   </div><!-- /adminContent -->
 
-  <script src="js/nexus-demo.js?v=4ad1b72c"></script>
+  <script src="js/nexus-demo.js?v=26c00c6e"></script>
   <script src="js/nexus-auth.js?v=d48892dc"></script>
-  <script src="js/nexus-config.js?v=79bf5737"></script>
-  <script src="js/nexus-utils.js?v=d0e50bea"></script>
+  <script src="js/nexus-config.js?v=3eceb2f5"></script>
+  <script src="js/nexus-utils.js?v=3ebf81ca"></script>
   <script src="js/nexus-srd.js?v=ac87a9aa"></script>
 <script>loadModuleSettings().then(() => { buildSidenav('admin.html'); applyModuleVisibility(); });</script>
   <script>
@@ -308,6 +308,7 @@
         { key: 'lootTracker',  label: 'Loot Tracker',   hint: 'Nav link, page title, dashboard card' },
         { key: 'sessionLog',   label: 'Session Log',    hint: 'Dashboard card (planned)' },
         { key: 'combat',       label: 'Combat',         hint: 'Nav link, page title, dashboard card' },
+        { key: 'dungeon',      label: 'Dungeon',        hint: 'Nav link, page title, dashboard card' },
         { key: 'worldMap',     label: 'World Map',      hint: 'Dashboard card (planned)' },
         { key: 'bestiary',     label: 'Bestiary',       hint: 'Dashboard card (planned)' },
         { key: 'diceRoller',   label: 'Dice Roller',    hint: 'Dashboard card (planned)' },
@@ -801,12 +802,15 @@
     'session_log',
     'session_events',
     'npcs',
+    'dungeons',
+    'dungeon_rooms',
     'nexus_settings',
   ];
 
   // Tables that must be restored in dependency order:
   //   session_log before session_events (FK: session_events.session_id → session_log.id)
   //   session_log before npcs (FK: npcs.first_seen → session_log.id)
+  //   dungeons before dungeon_rooms (FK: dungeon_rooms.dungeon_id → dungeons.id)
   //   party_members + loot_items before combat_options
   //     (FK: combat_options.member_id → party_members.id,
   //          combat_options.loot_item_id → loot_items.id)
@@ -815,7 +819,7 @@
   // Tables added after the first snapshot version. A snapshot taken
   // before they existed simply has no key for them; treat that as
   // "no rows" instead of failing the whole restore.
-  const OPTIONAL_SNAPSHOT_TABLES = new Set(['combat_options', 'campaign_library']);
+  const OPTIONAL_SNAPSHOT_TABLES = new Set(['combat_options', 'campaign_library', 'dungeons', 'dungeon_rooms']);
   //
   // session_events uses CASCADE delete — restore session_log first,
   // then session_events, so FKs resolve cleanly.

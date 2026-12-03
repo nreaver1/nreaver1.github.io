@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "exported_at": 1791591630015,
+  "exported_at": 1796313851399,
   "campaign": "NEXUS",
   "tables": {
     "party_members": [
@@ -1211,6 +1211,181 @@
         "first_seen": "_ani8i45r7",
         "created_at": "2026-05-29T17:11:26.736552+00:00",
         "updated_at": "2026-05-29T17:11:27.085955+00:00"
+      }
+    ],
+    "dungeons": [
+      {
+        "id": "_dgbackrm1",
+        "name": "The Backrooms",
+        "notes": "No way back the way we came. Every room has three doors: left, center, right.",
+        "current_room_id": "_dgroom009",
+        "trail": [
+          "_dgroom001",
+          "_dgroom002",
+          "_dgroom003",
+          "_dgroom004",
+          "_dgroom003",
+          "_dgroom005",
+          "_dgroom003",
+          "_dgroom002",
+          "_dgroom006",
+          "_dgroom007",
+          "_dgroom006",
+          "_dgroom008",
+          "_dgroom002",
+          "_dgroom006",
+          "_dgroom008",
+          "_dgroom009",
+          "_dgroom010",
+          "_dgroom009"
+        ],
+        "created_at": "2026-11-28T20:00:00.000Z",
+        "updated_at": "2026-11-28T20:30:00.000Z"
+      }
+    ],
+    "dungeon_rooms": [
+      {
+        "id": "_dgroom001",
+        "dungeon_id": "_dgbackrm1",
+        "parent_id": null,
+        "door": null,
+        "step": 1,
+        "name": "Entrance",
+        "status": "safe",
+        "notes": "Fluorescent hum, damp carpet. The door we came through is gone.",
+        "doors": {},
+        "created_at": "2026-11-28T20:01:00.000Z",
+        "updated_at": "2026-11-28T20:01:00.000Z"
+      },
+      {
+        "id": "_dgroom002",
+        "dungeon_id": "_dgbackrm1",
+        "parent_id": "_dgroom001",
+        "door": "center",
+        "step": 2,
+        "name": "Yellow Hallway",
+        "status": "",
+        "notes": "Wallpaper repeats every 12 ft. Left door will not budge.",
+        "doors": {
+          "left": {
+            "mark": "locked"
+          }
+        },
+        "created_at": "2026-11-28T20:02:00.000Z",
+        "updated_at": "2026-11-28T20:02:00.000Z"
+      },
+      {
+        "id": "_dgroom003",
+        "dungeon_id": "_dgbackrm1",
+        "parent_id": "_dgroom002",
+        "door": "right",
+        "step": 3,
+        "name": "Office Cubicles",
+        "status": "loot",
+        "notes": "3 bottles of almond water in a desk drawer. Glibnub took them.",
+        "doors": {},
+        "created_at": "2026-11-28T20:03:00.000Z",
+        "updated_at": "2026-11-28T20:03:00.000Z"
+      },
+      {
+        "id": "_dgroom004",
+        "dungeon_id": "_dgbackrm1",
+        "parent_id": "_dgroom003",
+        "door": "left",
+        "step": 4,
+        "name": "",
+        "status": "dead_end",
+        "notes": "Lights out. Center door opens onto drywall.",
+        "doors": {
+          "center": {
+            "mark": "blocked"
+          }
+        },
+        "created_at": "2026-11-28T20:04:00.000Z",
+        "updated_at": "2026-11-28T20:04:00.000Z"
+      },
+      {
+        "id": "_dgroom005",
+        "dungeon_id": "_dgbackrm1",
+        "parent_id": "_dgroom003",
+        "door": "center",
+        "step": 5,
+        "name": "Pool Rooms",
+        "status": "danger",
+        "notes": "Something moves under the water. ^sister-maela warned us about tiled rooms.",
+        "doors": {},
+        "created_at": "2026-11-28T20:05:00.000Z",
+        "updated_at": "2026-11-28T20:05:00.000Z"
+      },
+      {
+        "id": "_dgroom006",
+        "dungeon_id": "_dgbackrm1",
+        "parent_id": "_dgroom002",
+        "door": "center",
+        "step": 6,
+        "name": "Stairwell",
+        "status": "puzzle",
+        "notes": "Stairs only go down. Counted 40 flights, ended back at the landing.",
+        "doors": {},
+        "created_at": "2026-11-28T20:06:00.000Z",
+        "updated_at": "2026-11-28T20:06:00.000Z"
+      },
+      {
+        "id": "_dgroom007",
+        "dungeon_id": "_dgbackrm1",
+        "parent_id": "_dgroom006",
+        "door": "left",
+        "step": 7,
+        "name": "Red Room",
+        "status": "danger",
+        "notes": "Hum gets louder the longer we stay. Pirate guy took 2d6 psychic.",
+        "doors": {},
+        "created_at": "2026-11-28T20:07:00.000Z",
+        "updated_at": "2026-11-28T20:07:00.000Z"
+      },
+      {
+        "id": "_dgroom008",
+        "dungeon_id": "_dgbackrm1",
+        "parent_id": "_dgroom006",
+        "door": "right",
+        "step": 8,
+        "name": "",
+        "status": "",
+        "notes": "Identical to the Yellow Hallway. Too identical.",
+        "doors": {
+          "left": {
+            "mark": "loop",
+            "to": "_dgroom002"
+          }
+        },
+        "created_at": "2026-11-28T20:08:00.000Z",
+        "updated_at": "2026-11-28T20:08:00.000Z"
+      },
+      {
+        "id": "_dgroom009",
+        "dungeon_id": "_dgbackrm1",
+        "parent_id": "_dgroom008",
+        "door": "center",
+        "step": 9,
+        "name": "Abandoned Lobby",
+        "status": "npc",
+        "notes": "A wanderer offered directions for a bottle of almond water.",
+        "doors": {},
+        "created_at": "2026-11-28T20:09:00.000Z",
+        "updated_at": "2026-11-28T20:09:00.000Z"
+      },
+      {
+        "id": "_dgroom010",
+        "dungeon_id": "_dgbackrm1",
+        "parent_id": "_dgroom009",
+        "door": "right",
+        "step": 10,
+        "name": "Green EXIT Sign",
+        "status": "exit",
+        "notes": "Flickering EXIT sign above a door. Not tried yet.",
+        "doors": {},
+        "created_at": "2026-11-28T20:10:00.000Z",
+        "updated_at": "2026-11-28T20:10:00.000Z"
       }
     ],
     "nexus_settings": [

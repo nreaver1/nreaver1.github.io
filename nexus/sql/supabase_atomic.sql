@@ -98,7 +98,8 @@ declare
   v_count int := 0;
   v_order text[] := array[
     'party_members', 'treasury_currencies', 'treasury_ledger', 'loot_items',
-    'combat_options', 'campaign_library', 'session_log', 'session_events', 'npcs'
+    'combat_options', 'campaign_library', 'session_log', 'session_events', 'npcs',
+    'dungeons', 'dungeon_rooms'
   ];
 begin
   if jsonb_typeof(p_tables) <> 'object' then

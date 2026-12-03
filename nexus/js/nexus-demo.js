@@ -301,7 +301,8 @@ const _demoNameKey = v => String(v ?? '').trim().toLowerCase();
 
 const DEMO_SESSION_FIELDS = ['number', 'title', 'real_date', 'world_date', 'summary', 'status', 'quests', 'session_npcs'];
 const DEMO_RESTORE_ORDER = ['party_members', 'treasury_currencies', 'treasury_ledger', 'loot_items',
-                            'combat_options', 'campaign_library', 'session_log', 'session_events', 'npcs'];
+                            'combat_options', 'campaign_library', 'session_log', 'session_events', 'npcs',
+                            'dungeons', 'dungeon_rooms'];
 
 const DEMO_RPC = {
   nexus_save_session(store, { p_session, p_events = [] }) {

@@ -4310,3 +4310,174 @@ body.page-combat main { max-width: 1150px; }
   .cb-roll { order: 10; width: 100%; }
   .cb-roll-btn { flex: 1 1 0; padding: 0.45rem 0.3rem; }
 }
+
+
+/* ─────────────────────────────────────────────
+   DUNGEON MAP  (dungeon.html)
+   ───────────────────────────────────────────── */
+body.page-dungeon {
+  background-image:
+    repeating-linear-gradient(0deg, transparent, transparent 47px, rgba(167,139,250,0.03) 47px, rgba(167,139,250,0.03) 48px),
+    repeating-linear-gradient(90deg, transparent, transparent 47px, rgba(167,139,250,0.02) 47px, rgba(167,139,250,0.02) 48px);
+}
+body.page-dungeon .brand-name { color: var(--violet); text-shadow: 0 0 18px rgba(167,139,250,0.45); }
+body.page-dungeon main { max-width: 1400px; }
+body.page-dungeon .loading-text { color: var(--violet); }
+.page-dungeon .btn-sm { padding: 0.3rem 0.6rem; font-size: 0.62rem; letter-spacing: 0.1em; }
+.page-dungeon .btn:disabled { opacity: 0.35; cursor: default; }
+.page-dungeon .cb-tab { --member-color: var(--violet); }
+.dg-tab-edit { align-self: center; opacity: 0.5; }
+
+.dg-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 1rem; align-items: start; }
+.dg-card, .dg-map-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.9rem 1rem;
+}
+.dg-side { display: flex; flex-direction: column; gap: 1rem; position: sticky; top: 1rem; }
+.dg-card-head, .dg-map-bar { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.6rem; }
+.dg-map-stats { font-family: 'Share Tech Mono', monospace; font-size: 0.7rem; color: var(--text-dim); letter-spacing: 0.06em; }
+.dg-map-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 0.3rem; }
+.dg-map-tools .btn-icon { font-size: 1rem; opacity: 0.7; border: 1px solid var(--border); border-radius: 3px; min-width: 28px; }
+.dg-zoom-val { font-family: 'Share Tech Mono', monospace; font-size: 0.7rem; color: var(--text-dim); min-width: 3.2em; text-align: center; }
+
+/* map */
+.dg-map-scroll {
+  overflow: auto;
+  height: min(68vh, 720px);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(167,139,250,0.12) 1px, transparent 0) 0 0 / 24px 24px,
+    var(--bg);
+  cursor: grab;
+  touch-action: pan-x pan-y;
+}
+.dg-map-scroll.dg-panning { cursor: grabbing; user-select: none; }
+.dg-map { display: block; }
+.dg-edge { fill: none; stroke: var(--cyan-dim); stroke-width: 2; opacity: 0.55; }
+.dg-edge-route { stroke: var(--gold); opacity: 0.95; stroke-width: 3; filter: drop-shadow(0 0 4px var(--glow-g)); }
+.dg-loop { fill: none; stroke: var(--violet); stroke-width: 2; stroke-dasharray: 6 5; opacity: 0.75; }
+.dg-arrow { fill: var(--violet); }
+.dg-node { cursor: pointer; }
+.dg-node-box { fill: var(--bg2); stroke: var(--border); stroke-width: 1.5; transition: stroke 0.15s; }
+.dg-node:hover .dg-node-box { stroke: var(--cyan-dim); }
+.dg-node-route .dg-node-box { stroke: rgba(240,168,50,0.55); }
+.dg-node-sel .dg-node-box { stroke: var(--cyan); stroke-width: 2; filter: drop-shadow(0 0 6px var(--glow-c)); }
+.dg-node-here .dg-node-box { stroke: var(--gold); stroke-width: 2.5; fill: rgba(240,168,50,0.08); animation: dgPulse 2.2s ease-in-out infinite; }
+@keyframes dgPulse { 0%, 100% { filter: drop-shadow(0 0 3px var(--glow-g)); } 50% { filter: drop-shadow(0 0 12px var(--gold)); } }
+.dg-node-step { font-family: 'Share Tech Mono', monospace; font-size: 11px; fill: var(--text-dim); }
+.dg-node-icon { font-size: 12px; text-anchor: end; }
+.dg-node-name { font-family: 'Rajdhani', sans-serif; font-weight: 700; font-size: 14px; fill: var(--text); }
+.dg-here-tag { font-family: 'Orbitron', sans-serif; font-size: 9px; font-weight: 700; letter-spacing: 0.15em; fill: var(--gold); text-anchor: middle; }
+.dg-pip { stroke-width: 1.5; }
+.dg-pip-letter { font-family: 'Share Tech Mono', monospace; font-size: 8px; fill: var(--text-dim); text-anchor: middle; }
+.dg-pip-open    { fill: var(--bg); stroke: var(--text-dim); }
+.dg-pip-room    { fill: var(--cyan-dim); stroke: var(--cyan); }
+.dg-pip-loop    { fill: var(--violet); stroke: var(--violet); }
+.dg-pip-locked, .dg-pip-blocked { fill: var(--red); stroke: var(--red); opacity: 0.8; }
+.dg-st-danger .dg-node-box   { stroke: rgba(224,60,60,0.7); }
+.dg-st-exit .dg-node-box     { stroke: var(--green); }
+.dg-st-dead_end .dg-node-box { stroke-dasharray: 4 3; }
+
+.dg-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin-top: 0.6rem; font-family: 'Share Tech Mono', monospace; font-size: 0.65rem; color: var(--text-dim); letter-spacing: 0.05em; }
+.dg-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.dg-lg { display: inline-block; width: 16px; height: 0; border-top: 2px solid; }
+.dg-lg-here  { border-color: var(--gold); height: 8px; border: 2px solid var(--gold); border-radius: 2px; }
+.dg-lg-route { border-color: var(--gold); }
+.dg-lg-loop  { border-top: 2px dashed var(--violet); }
+.dg-pip-key { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid; }
+.dg-pip-key.dg-pip-open   { border-color: var(--text-dim); }
+.dg-pip-key.dg-pip-room   { background: var(--cyan-dim); border-color: var(--cyan); }
+.dg-pip-key.dg-pip-locked { background: var(--red); border-color: var(--red); }
+.dg-keys { margin-left: auto; opacity: 0.8; }
+
+/* side panel */
+.dg-card-here { border-color: rgba(240,168,50,0.45); box-shadow: 0 0 18px rgba(240,168,50,0.08); }
+.dg-room-kicker { font-family: 'Share Tech Mono', monospace; font-size: 0.65rem; letter-spacing: 0.15em; text-transform: uppercase; color: var(--text-dim); }
+.dg-card-here .dg-room-kicker { color: var(--gold); }
+.dg-room-title { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; margin: 0.3rem 0 0.15rem; }
+.dg-room-step { font-family: 'Share Tech Mono', monospace; color: var(--violet); font-size: 0.85rem; }
+.dg-room-name { font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 1rem; letter-spacing: 0.06em; color: var(--text); }
+.dg-room-from { font-size: 0.85rem; color: var(--text-dim); }
+.dg-room-from b { color: var(--text); }
+.dg-status-chip {
+  font-family: 'Share Tech Mono', monospace; font-size: 0.65rem; letter-spacing: 0.06em;
+  padding: 0.1rem 0.45rem; border: 1px solid var(--border); border-radius: 10px; color: var(--text); white-space: nowrap;
+}
+.dg-status-chip.dg-st-danger   { border-color: rgba(224,60,60,0.5); color: var(--red); }
+.dg-status-chip.dg-st-safe     { border-color: rgba(60,224,138,0.45); color: var(--green); }
+.dg-status-chip.dg-st-exit     { border-color: rgba(60,224,138,0.45); color: var(--green); }
+.dg-status-chip.dg-st-loot     { border-color: rgba(240,168,50,0.45); color: var(--gold); }
+.dg-status-chip.dg-st-puzzle,
+.dg-status-chip.dg-st-npc      { border-color: rgba(167,139,250,0.45); color: var(--violet); }
+.dg-route { display: flex; flex-wrap: wrap; gap: 3px; margin: 0.55rem 0; align-items: center; }
+.dg-route-start, .dg-route-step {
+  font-family: 'Share Tech Mono', monospace; font-size: 0.7rem; padding: 0.05rem 0.35rem;
+  border: 1px solid rgba(240,168,50,0.35); border-radius: 3px; color: var(--gold);
+}
+.dg-route-start { color: var(--text-dim); border-color: var(--border); }
+.dg-room-actions, .dg-move-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
+.dg-move-row { margin-top: 0.7rem; }
+
+.dg-doors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem; margin: 0.6rem 0 0.8rem; }
+.dg-door { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.dg-door-btn {
+  display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-start; text-align: left;
+  min-height: 74px; padding: 0.5rem 0.55rem;
+  background: rgba(14,240,208,0.03); border: 1px solid var(--border); border-radius: 4px;
+  color: var(--text); cursor: pointer; transition: border-color 0.15s, background 0.15s;
+  font-family: 'Rajdhani', sans-serif;
+}
+.dg-door-btn:hover { border-color: var(--cyan-dim); background: rgba(14,240,208,0.07); }
+.dg-door-dir { font-family: 'Orbitron', sans-serif; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.12em; color: var(--cyan); }
+.dg-door-to { font-size: 0.82rem; line-height: 1.2; overflow-wrap: anywhere; }
+.dg-door-open .dg-door-btn { border-style: dashed; }
+.dg-door-open .dg-door-to { color: var(--text-dim); }
+.dg-door-loop .dg-door-btn { border-color: rgba(167,139,250,0.5); }
+.dg-door-loop .dg-door-dir { color: var(--violet); }
+.dg-door-locked .dg-door-btn, .dg-door-blocked .dg-door-btn { border-color: rgba(224,60,60,0.4); }
+.dg-door-locked .dg-door-dir, .dg-door-blocked .dg-door-dir { color: var(--red); }
+.dg-door-mark { font-size: 0.72rem; padding: 0.2rem 0.3rem; }
+
+.dg-trail { list-style: none; max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin-bottom: 0.5rem; }
+.dg-trail li { display: grid; grid-template-columns: 2.2em 5.5em 1fr; gap: 0.4rem; align-items: baseline; padding: 0.2rem 0.3rem; border-radius: 3px; cursor: pointer; font-size: 0.85rem; }
+.dg-trail li:hover { background: rgba(14,240,208,0.05); }
+.dg-trail li:first-child { color: var(--gold); }
+.dg-trail-n { font-family: 'Share Tech Mono', monospace; font-size: 0.7rem; color: var(--text-dim); text-align: right; }
+.dg-trail-how { font-family: 'Share Tech Mono', monospace; font-size: 0.68rem; color: var(--cyan-dim); text-transform: uppercase; letter-spacing: 0.05em; }
+.dg-trail-room { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* room list */
+.dg-rooms { margin-top: 1rem; }
+.dg-filter { max-width: 280px; margin-left: auto; }
+.dg-dungeon-notes { font-size: 0.9rem; color: var(--text); opacity: 0.85; margin-bottom: 0.7rem; white-space: pre-wrap; }
+.dg-table-wrap { overflow-x: auto; }
+.dg-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.dg-table th {
+  text-align: left; font-family: 'Share Tech Mono', monospace; font-size: 0.65rem; font-weight: 400;
+  letter-spacing: 0.15em; text-transform: uppercase; color: var(--cyan-dim);
+  padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border);
+}
+.dg-table td { padding: 0.45rem 0.5rem; border-bottom: 1px solid rgba(26,42,58,0.6); vertical-align: top; }
+.dg-row-here td { background: rgba(240,168,50,0.05); }
+.dg-col-step { font-family: 'Share Tech Mono', monospace; color: var(--violet); white-space: nowrap; }
+.dg-col-route { font-family: 'Share Tech Mono', monospace; color: var(--gold); font-size: 0.75rem; white-space: nowrap; }
+.dg-col-notes { white-space: pre-wrap; min-width: 220px; }
+.dg-col-act { white-space: nowrap; text-align: right; }
+.dg-link { background: none; border: none; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; padding: 0; margin-right: 0.35rem; }
+.dg-link:hover { color: var(--cyan); }
+.dg-dim { color: var(--text-dim); }
+
+@media (max-width: 980px) {
+  .dg-layout { grid-template-columns: minmax(0, 1fr); }
+  .dg-side, .dg-map-panel, .dg-rooms { min-width: 0; }
+  .dg-side { position: static; order: -1; }   /* doors first on phones: that's what you tap mid-session */
+  .dg-map-scroll { height: 60vh; }
+  .dg-keys { display: none; }
+}
+@media (max-width: 480px) {
+  .dg-doors { gap: 0.3rem; }
+  .dg-door-btn { min-height: 64px; padding: 0.4rem; }
+}

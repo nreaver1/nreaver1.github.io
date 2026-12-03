@@ -7,15 +7,15 @@
   <link rel="preconnect" href="https://qlckogwtpfznjsnjpqlx.supabase.co" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <script src="js/nexus-demo.js?v=4ad1b72c"></script>
+  <script src="js/nexus-demo.js?v=26c00c6e"></script>
   <script src="js/nexus-auth.js?v=d48892dc"></script>
-  <script src="js/nexus-config.js?v=79bf5737"></script>
-  <script src="js/nexus-utils.js?v=d0e50bea"></script>
+  <script src="js/nexus-config.js?v=3eceb2f5"></script>
+  <script src="js/nexus-utils.js?v=3ebf81ca"></script>
   <script src="js/nexus-cite.js?v=29a8deb3"></script>
   <script src="js/nexus-live.js?v=16acaebe"></script>
   <link rel="icon" type="image/x-icon" href="assets/favicon.ico" />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/nexus.css?v=e3a6c4bc" />
+  <link rel="stylesheet" href="css/nexus.css?v=5323cad5" />
 </head>
 <body class="has-sidenav page-dashboard">
 
@@ -132,6 +132,26 @@
       <span class="card-arrow">OPEN →</span>
     </a>
 
+    <!-- Dungeon -->
+    <a class="module-card active-module" href="dungeon.html" data-module="dungeon"
+       style="--card-accent:var(--violet); --card-glow:rgba(167,139,250,0.1)">
+      <div class="card-head">
+        <div class="card-icon">🌀</div>
+        <span class="card-status status-live">LIVE</span>
+      </div>
+      <div>
+        <div class="card-title">DUNGEON</div>
+        <div class="card-desc">Map every room and door of a maze, and see where the party has been.</div>
+      </div>
+      <div class="card-stats">
+        <div class="cstat"><span class="cstat-val" id="statDungeonRooms">—</span><span class="cstat-label">Rooms</span></div>
+        <div class="cstat"><span class="cstat-val" id="statDungeonSteps">—</span><span class="cstat-label">Steps</span></div>
+        <div class="cstat"><span class="cstat-val" id="statDungeonUntried">—</span><span class="cstat-label">Untried Doors</span></div>
+      </div>
+      <div id="statDungeonWhere" style="font-family:'Share Tech Mono',monospace;font-size:0.6rem;color:rgba(167,139,250,0.5);margin-top:0.4rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+      <span class="card-arrow">OPEN →</span>
+    </a>
+
   </div>
 
   <div class="grid-label">coming soon</div>
@@ -177,6 +197,7 @@
     <div class="status-item"><span class="status-dot dot-green"></span>Loot Tracker</div>
     <div class="status-item"><span class="status-dot dot-amber"></span>Session Log</div>
     <div class="status-item"><span class="status-dot dot-amber"></span>Combat</div>
+    <div class="status-item"><span class="status-dot dot-amber"></span>Dungeon</div>
     <div class="status-item"><span class="status-dot dot-dim"></span>3 Planned</div>
   </div>
   <div class="status-version">nexus // v1.0.0 // no-db edition</div>
@@ -190,6 +211,7 @@
       'LOOT TRACKER': t('lootTracker').toUpperCase(),
       'SESSION LOG':  t('sessionLog').toUpperCase(),
       'COMBAT':       t('combat').toUpperCase(),
+      'DUNGEON':      t('dungeon').toUpperCase(),
       'WORLD MAP':    t('worldMap').toUpperCase(),
       'BESTIARY':     t('bestiary').toUpperCase(),
       'DICE ROLLER':  t('diceRoller').toUpperCase(),
@@ -211,6 +233,7 @@
       if (txt === 'Loot Tracker') el.innerHTML = el.innerHTML.replace('Loot Tracker', t('lootTracker'));
       if (txt === 'Session Log')  el.innerHTML = el.innerHTML.replace('Session Log',  t('sessionLog'));
       if (txt === 'Combat')       el.innerHTML = el.innerHTML.replace('Combat',       t('combat'));
+      if (txt === 'Dungeon')      el.innerHTML = el.innerHTML.replace('Dungeon',      t('dungeon'));
     });
   }
 
@@ -368,6 +391,31 @@
     } catch(e) {
       // combat_options may not exist until sql/supabase_combat.sql has been run
       console.info('[NEXUS] Combat stats not loaded:', e.message);
+    }
+  }
+
+  // The newest dungeon: its rooms, steps, untried doors and where the party is
+  async function loadDungeonStats() {
+    try {
+      const [dungeons, rooms] = await Promise.all([
+        db.select('dungeons', { order: 'created_at.asc' }),
+        db.select('dungeon_rooms'),
+      ]);
+      const d = dungeons[dungeons.length - 1];
+      const list = d ? rooms.filter(r => r.dungeon_id === d.id) : [];
+      const trail = d ? dungeonPruneTrail(d.trail, []) : [];
+      const untried = list.reduce((n, r) =>
+        n + DUNGEON_DOORS.filter(door => dungeonDoorState(list, r, door).kind === 'open').length, 0);
+      document.getElementById('statDungeonRooms').textContent   = list.length;
+      document.getElementById('statDungeonSteps').textContent   = Math.max(0, trail.length - 1);
+      document.getElementById('statDungeonUntried').textContent = untried;
+      const here = d && list.find(r => r.id === d.current_room_id);
+      document.getElementById('statDungeonWhere').textContent = d
+        ? `${d.name}${here ? ` — party in #${here.step} ${dungeonRoomLabel(here)}` : ''}`
+        : '';
+    } catch(e) {
+      // dungeons may not exist until sql/supabase_dungeon.sql has been run
+      console.info('[NEXUS] Dungeon stats not loaded:', e.message);
     }
   }
 
@@ -561,12 +609,13 @@
   loadLootStats();
   loadSessionStats();
   loadCombatStats();
+  loadDungeonStats();
 
   // Someone else's edits show up without a reload (js/nexus-live.js)
   nexusLive(['party_members', 'treasury_currencies', 'treasury_ledger', 'loot_items',
-             'session_log', 'npcs', 'combat_options'], () => {
+             'session_log', 'npcs', 'combat_options', 'dungeons', 'dungeon_rooms'], () => {
     _idxCurrencies = _idxLedger = _idxMembers = null;   // the holdings modal refetches
-    return Promise.all([loadPartyStats(), loadTreasuryStats(), loadLootStats(), loadSessionStats(), loadCombatStats()]);
+    return Promise.all([loadPartyStats(), loadTreasuryStats(), loadLootStats(), loadSessionStats(), loadCombatStats(), loadDungeonStats()]);
   });
 </script>
 

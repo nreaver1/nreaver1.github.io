@@ -380,6 +380,7 @@ const TERM_DEFAULTS = {
   lootTracker:    'Loot Tracker',
   sessionLog:     'Session Log',
   combat:         'Combat',
+  dungeon:        'Dungeon',
   worldMap:       'World Map',
   bestiary:       'Bestiary',
   diceRoller:     'Dice Roller',
@@ -448,6 +449,7 @@ const MODULE_DEFS = [
   { key: 'lootTracker', label: 'Loot Tracker',   href: 'loot-tracker.html',  icon: '⚔️' },
   { key: 'sessionLog',  label: 'Session Log',    href: 'session-log.html',   icon: '📋' },
   { key: 'combat',      label: 'Combat',         href: 'combat.html',        icon: '🗡️' },
+  { key: 'dungeon',     label: 'Dungeon',        href: 'dungeon.html',       icon: '🌀' },
 ];
 
 // Defaults — all enabled
@@ -457,6 +459,7 @@ const MODULE_ENABLED_DEFAULTS = {
   lootTracker: true,
   sessionLog:  true,
   combat:      true,
+  dungeon:     true,
 };
 
 // Mutable working copy

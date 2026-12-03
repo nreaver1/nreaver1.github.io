@@ -2977,12 +2977,12 @@ describe('Campaign Snapshot — logic correctness (pure JS)', () => {
       'exportSnapshot must hide the status div before fetching');
   });
 
-  it('SNAPSHOT_TABLES has exactly 10 entries (session tables + combat_options + campaign_library)', () => {
+  it('SNAPSHOT_TABLES has exactly 12 entries (session tables + combat_options + campaign_library + dungeon map)', () => {
     const match = src.match(/const SNAPSHOT_TABLES\s*=\s*\[([\s\S]*?)\];/);
     assert.ok(match, 'SNAPSHOT_TABLES must be defined');
     const entries = (match[1].match(/'\w+'/g) || []);
-    assert.strictEqual(entries.length, 10,
-      `SNAPSHOT_TABLES must have exactly 10 entries, found ${entries.length}: ${entries.join(', ')}`);
+    assert.strictEqual(entries.length, 12,
+      `SNAPSHOT_TABLES must have exactly 12 entries, found ${entries.length}: ${entries.join(', ')}`);
   });
 
   it('SNAPSHOT_TABLES order: nexus_settings last; session_log before session_events', () => {
@@ -6685,12 +6685,12 @@ describe('Stage 8 — Polish', () => {
     );
   });
 
-  it('admin SNAPSHOT_TABLES now has 10 entries', () => {
+  it('admin SNAPSHOT_TABLES now has 12 entries', () => {
     const match   = admin.match(/const SNAPSHOT_TABLES\s*=\s*\[([\s\S]*?)\];/);
     assert.ok(match, 'SNAPSHOT_TABLES must be defined in admin.html');
     const entries = (match[1].match(/'[^']+'/g) || []);
-    assert.strictEqual(entries.length, 10,
-      `SNAPSHOT_TABLES must have 10 entries (Stage 8 + combat_options + campaign_library), found ${entries.length}`
+    assert.strictEqual(entries.length, 12,
+      `SNAPSHOT_TABLES must have 12 entries (Stage 8 + combat_options + campaign_library + dungeon map), found ${entries.length}`
     );
   });
 
@@ -8102,7 +8102,7 @@ describe('CSS health — nexus.css', () => {
   });
 
   // ── Loading overlay HTML uses classes not inline styles ────────
-  const MODULE_PAGES = ['party-roster.html', 'treasury.html', 'loot-tracker.html', 'session-log.html', 'combat.html'];
+  const MODULE_PAGES = ['party-roster.html', 'treasury.html', 'loot-tracker.html', 'session-log.html', 'combat.html', 'dungeon.html'];
   for (const page of MODULE_PAGES) {
     it(`${page} loading overlay has no inline styles (uses CSS classes)`, () => {
       const src = fs.readFileSync(path.join(base, page), 'utf8');
@@ -8161,7 +8161,7 @@ describe('Security — escaping, gated tools, schema sync', () => {
   const fs   = require('fs'), path = require('path');
   const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const PAGES = ['index.html', 'party-roster.html', 'treasury.html',
-                 'loot-tracker.html', 'session-log.html', 'admin.html', 'combat.html'];
+                 'loot-tracker.html', 'session-log.html', 'admin.html', 'combat.html', 'dungeon.html'];
 
   it('nexusConfirm escapes every caller-supplied string', () => {
     const cfg = read('js/nexus-config.js');
@@ -8620,7 +8620,7 @@ describe('Combat module — schema and registration', () => {
 
   it('snapshots taken before combat existed still restore cleanly', () => {
     const src = read('admin.html');
-    assert.match(src, /OPTIONAL_SNAPSHOT_TABLES = new Set\(\['combat_options', 'campaign_library'\]\)/);
+    assert.match(src, /OPTIONAL_SNAPSHOT_TABLES = new Set\(\['combat_options', 'campaign_library', 'dungeons', 'dungeon_rooms'\]\)/);
     // Replica of the back-fill in restoreSnapshot: a missing optional
     // table becomes [] so the loop does not report "not an array".
     const OPTIONAL_SNAPSHOT_TABLES = new Set(['combat_options']);
@@ -10081,7 +10081,7 @@ describe('Campaign library', () => {
     it('snapshots include campaign_library (optional for older snapshot files)', () => {
       const admin = read('admin.html');
       assert.match(admin, /'combat_options',\n\s+'campaign_library',/);
-      assert.match(admin, /OPTIONAL_SNAPSHOT_TABLES = new Set\(\['combat_options', 'campaign_library'\]\)/);
+      assert.match(admin, /OPTIONAL_SNAPSHOT_TABLES = new Set\(\['combat_options', 'campaign_library', 'dungeons', 'dungeon_rooms'\]\)/);
     });
   });
 });
@@ -10804,14 +10804,14 @@ describe('Citations everywhere', () => {
     assert.ok(!sl.includes('function renderWithCitations('), 'session log uses the shared renderer');
   });
 
-  const PAGES = ['index.html', 'party-roster.html', 'treasury.html', 'loot-tracker.html', 'combat.html', 'session-log.html'];
+  const PAGES = ['index.html', 'party-roster.html', 'treasury.html', 'loot-tracker.html', 'combat.html', 'session-log.html', 'dungeon.html'];
   for (const page of PAGES) {
     it(`${page} loads nexus-cite.js right after nexus-utils.js`, () => {
       assert.match(read(page), /<script src="js\/nexus-utils\.js(\?v=\w+)?"><\/script>\n  <script src="js\/nexus-cite\.js(\?v=\w+)?"><\/script>/);
     });
   }
 
-  for (const page of ['index.html', 'party-roster.html', 'treasury.html', 'loot-tracker.html', 'combat.html']) {
+  for (const page of ['index.html', 'party-roster.html', 'treasury.html', 'loot-tracker.html', 'combat.html', 'dungeon.html']) {
     it(`${page} loads the NPC index for citations at boot`, () => {
       assert.ok(read(page).includes('loadCiteNpcs()'));
     });
@@ -10823,6 +10823,7 @@ describe('Citations everywhere', () => {
     ['party-roster.html', 'f-bio'], ['party-roster.html', 'lt_fieldDesc'],
     ['js/nexus-combat-editor.js', 'ce-notes'], ['js/nexus-combat-editor.js', 'ce-desc'],
     ['session-log.html', 'inNpcNotes'],
+    ['dungeon.html', 'dgQuickNotes'], ['dungeon.html', 'rmNotes'], ['dungeon.html', 'dgNotes'],
   ];
   for (const [file, id] of FIELDS) {
     it(`${file} #${id} accepts ^ citations (data-cite)`, () => {
@@ -11132,7 +11133,7 @@ describe('Live updates (js/nexus-live.js)', () => {
   const { nexusLiveBusy, nexusLiveJoinMessage, nexusLiveChangedTable, nexusLive } = require('../js/nexus-live.js');
   const setup = read('sql/supabase_setup.sql');
   const realtime = read('sql/supabase_realtime.sql');
-  const LIVE_PAGES = ['index.html', 'party-roster.html', 'loot-tracker.html', 'treasury.html', 'session-log.html', 'combat.html'];
+  const LIVE_PAGES = ['index.html', 'party-roster.html', 'loot-tracker.html', 'treasury.html', 'session-log.html', 'combat.html', 'dungeon.html'];
 
   it('the join frame subscribes to every change in each table', () => {
     const msg = nexusLiveJoinMessage(['loot_items', 'npcs'], 'tok', '3');
@@ -11255,5 +11256,234 @@ describe('Portraits in Supabase Storage', () => {
     for (const op of ['insert', 'update', 'delete']) {
       assert.match(sql, new RegExp(`for ${op} to authenticated[\\s\\S]{0,120}public\\.nexus_can_edit\\(\\)`));
     }
+  });
+});
+
+
+// ══════════════════════════════════════════════════════════════
+//  DUNGEON MAP — dungeon.html + dungeon* helpers in nexus-utils.js
+// ══════════════════════════════════════════════════════════════
+describe('Dungeon map', () => {
+  const fs = require('fs'), path = require('path');
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const u = require('../js/nexus-utils.js');
+  const room = (id, parent, door, step, extra = {}) =>
+    ({ id, dungeon_id: '_d', parent_id: parent, door, step, name: '', status: '', notes: '', doors: {}, ...extra });
+  // _a ─C→ _b ─L→ _c
+  //          └R→ _d ─C→ _e
+  const rooms = [
+    room('_a', null, null, 1, { name: 'Entrance' }),
+    room('_b', '_a', 'center', 2),
+    room('_c', '_b', 'left', 3, { doors: { center: { mark: 'blocked' } } }),
+    room('_d', '_b', 'right', 4, { doors: { left: { mark: 'loop', to: '_a' }, right: { mark: 'loop', to: '_gone' } } }),
+    room('_e', '_d', 'center', 5),
+  ];
+
+  describe('labels and doors', () => {
+    it('names rooms: own name, else Room <step>, entrance by default', () => {
+      assert.strictEqual(u.dungeonRoomLabel(rooms[0]), 'Entrance');
+      assert.strictEqual(u.dungeonRoomLabel(rooms[1]), 'Room 2');
+      assert.strictEqual(u.dungeonRoomLabel(room('_x', null, null, 1)), 'Entrance');
+      assert.strictEqual(u.dungeonRoomLabel({ ...rooms[1], name: '  Pool  ' }), 'Pool');
+    });
+
+    it('reads what is behind each door: room, loop, mark or untried', () => {
+      assert.strictEqual(u.dungeonDoorState(rooms, rooms[1], 'left').room.id, '_c');
+      assert.strictEqual(u.dungeonDoorState(rooms, rooms[1], 'center').kind, 'open');
+      assert.strictEqual(u.dungeonDoorState(rooms, rooms[2], 'center').kind, 'blocked');
+      const loop = u.dungeonDoorState(rooms, rooms[3], 'left');
+      assert.strictEqual(loop.kind, 'loop');
+      assert.strictEqual(loop.room.id, '_a');
+      assert.strictEqual(u.dungeonDoorState(rooms, rooms[3], 'right').kind, 'open', 'a loop into a missing room is untried');
+    });
+
+    it('a mapped room beats a mark on the same door', () => {
+      const r = { ...rooms[1], doors: { left: { mark: 'locked' } } };
+      assert.strictEqual(u.dungeonDoorState(rooms, r, 'left').kind, 'room');
+    });
+
+    it('ignores unknown marks and unsafe loop targets', () => {
+      assert.strictEqual(u.dungeonDoorMark({ doors: { left: { mark: 'lava' } } }, 'left'), null);
+      assert.strictEqual(u.dungeonDoorMark({ doors: { left: { mark: 'loop', to: "x');alert(1)//" } } }, 'left'), null);
+      assert.strictEqual(u.dungeonDoorMark({ doors: null }, 'left'), null);
+    });
+
+    it('lists children in door order', () => {
+      assert.deepStrictEqual(u.dungeonChildren(rooms, '_b').map(r => r.id), ['_c', '_d']);
+    });
+
+    it('free doors leave out taken ones, except the room being moved', () => {
+      assert.deepStrictEqual(u.dungeonFreeDoors(rooms, '_b'), ['center']);
+      assert.deepStrictEqual(u.dungeonFreeDoors(rooms, '_b', '_c'), ['left', 'center']);
+    });
+  });
+
+  describe('paths', () => {
+    it('path and route from the entrance', () => {
+      assert.deepStrictEqual(u.dungeonPathTo(rooms, '_e').map(r => r.id), ['_a', '_b', '_d', '_e']);
+      assert.deepStrictEqual(u.dungeonRoute(rooms, '_e'), ['C', 'R', 'C']);
+      assert.deepStrictEqual(u.dungeonRoute(rooms, '_a'), []);
+    });
+
+    it('survives a parent cycle', () => {
+      const bad = [room('_x', '_y', 'left', 1), room('_y', '_x', 'left', 2)];
+      assert.strictEqual(u.dungeonPathTo(bad, '_x').length, 2);
+      const lay = u.dungeonLayout(bad);
+      assert.deepStrictEqual(Object.keys(lay.pos).sort(), ['_x', '_y']);
+    });
+
+    it('subtree includes the room and everything beyond it', () => {
+      assert.deepStrictEqual([...u.dungeonSubtreeIds(rooms, '_b')].sort(), ['_b', '_c', '_d', '_e']);
+      assert.deepStrictEqual([...u.dungeonSubtreeIds(rooms, '_e')], ['_e']);
+    });
+
+    it('next step follows the highest step', () => {
+      assert.strictEqual(u.dungeonNextStep(rooms), 6);
+      assert.strictEqual(u.dungeonNextStep([]), 1);
+    });
+  });
+
+  describe('trail', () => {
+    it('push skips standing still and caps the length', () => {
+      assert.deepStrictEqual(u.dungeonPushTrail(['_a', '_b'], '_b'), ['_a', '_b']);
+      assert.deepStrictEqual(u.dungeonPushTrail(['_a'], '_b'), ['_a', '_b']);
+      const long = Array.from({ length: u.DUNGEON_TRAIL_MAX }, (_, i) => '_' + (i % 2));
+      const out = u.dungeonPushTrail(long, '_z');
+      assert.strictEqual(out.length, u.DUNGEON_TRAIL_MAX);
+      assert.strictEqual(out[out.length - 1], '_z');
+    });
+
+    it('prune drops removed rooms, junk ids and the repeats that leaves', () => {
+      assert.deepStrictEqual(u.dungeonPruneTrail(['_a', '_b', '_c', '_b', 'bad id', '_a'], new Set(['_c'])), ['_a', '_b', '_a']);
+      assert.deepStrictEqual(u.dungeonPruneTrail(null, []), []);
+    });
+
+    it('visit counts', () => {
+      assert.deepStrictEqual(u.dungeonVisitCounts(['_a', '_b', '_a']), { _a: 2, _b: 1 });
+    });
+
+    it('removing rooms clears loops into them', () => {
+      assert.deepStrictEqual(u.dungeonDoorsWithout(rooms[3].doors, new Set(['_a'])), { right: { mark: 'loop', to: '_gone' } });
+      assert.strictEqual(u.dungeonDoorsWithout(rooms[2].doors, new Set(['_a'])), null, 'unchanged → null');
+    });
+  });
+
+  describe('undo', () => {
+    it('steps back, and drops the room the step created when nothing is on it', () => {
+      assert.deepStrictEqual(u.dungeonUndo(['_a', '_b', '_d', '_e'], rooms), { trail: ['_a', '_b', '_d'], current: '_d', removeId: '_e' });
+    });
+
+    it('keeps the room when it has notes, a name, a marker, rooms beyond, a loop into it or an earlier visit', () => {
+      const t = ['_a', '_b', '_d', '_e'];
+      for (const extra of [{ notes: 'x' }, { name: 'Pool' }, { status: 'danger' }]) {
+        const rs = rooms.map(r => (r.id === '_e' ? { ...r, ...extra } : r));
+        assert.strictEqual(u.dungeonUndo(t, rs).removeId, null, JSON.stringify(extra));
+      }
+      assert.strictEqual(u.dungeonUndo(['_a', '_b', '_d', '_e', '_d', '_e'], rooms).removeId, null);
+      const looped = [...rooms, room('_f', '_c', 'left', 6, { doors: { left: { mark: 'loop', to: '_e' } } })];
+      assert.strictEqual(u.dungeonUndo(['_a', '_e'], looped).removeId, null);
+      assert.strictEqual(u.dungeonUndo(['_a', '_b', '_d'], rooms).removeId, null, '_d has a room beyond it');
+    });
+
+    it('never removes the entrance, and has nothing to undo at the start', () => {
+      assert.strictEqual(u.dungeonUndo(['_a'], rooms), null);
+      assert.strictEqual(u.dungeonUndo(['_b', '_a'], rooms).removeId, null);
+    });
+  });
+
+  describe('layout', () => {
+    it('puts depth on y, gives each dead end a column and centres parents', () => {
+      const { pos, cols, rows } = u.dungeonLayout(rooms);
+      assert.strictEqual(cols, 2);
+      assert.strictEqual(rows, 4);
+      assert.deepStrictEqual(pos._c, { x: 0, y: 2 });
+      assert.deepStrictEqual(pos._e, { x: 1, y: 3 });
+      assert.deepStrictEqual(pos._d, { x: 1, y: 2 });
+      assert.deepStrictEqual(pos._b, { x: 0.5, y: 1 });
+      assert.deepStrictEqual(pos._a, { x: 0.5, y: 0 });
+    });
+
+    it('a straight corridor stays one column wide', () => {
+      const line = [room('_1', null, null, 1), room('_2', '_1', 'left', 2), room('_3', '_2', 'right', 3), room('_4', '_3', 'left', 4)];
+      const { pos, cols } = u.dungeonLayout(line);
+      assert.strictEqual(cols, 1);
+      assert.ok(Object.values(pos).every(p => p.x === 0));
+    });
+  });
+
+  describe('wiring', () => {
+    const page = read('dungeon.html');
+
+    it('is a module everywhere a module has to be', () => {
+      const cfg = read('js/nexus-config.js');
+      assert.match(cfg, /\{ key: 'dungeon',\s+label: 'Dungeon',\s+href: 'dungeon\.html'/);
+      assert.match(cfg, /dungeon:\s+true,/);
+      assert.match(cfg, /dungeon:\s+'Dungeon',/);
+      assert.strictEqual(u.NAV_MODULE_KEY['dungeon.html'], 'dungeon');
+      assert.ok(u.NAV_LINKS.some(l => l.href === 'dungeon.html'));
+      assert.ok(read('admin.html').includes("{ key: 'dungeon',"));
+      assert.ok(read('index.html').includes('data-module="dungeon"'));
+    });
+
+    it('boots like the other module pages', () => {
+      for (const s of ["buildSidenav('dungeon.html')", 'applyModuleVisibility()', 'applyReadOnlyBanner()',
+                       "enforceModuleGuard('dungeon')", "nexusLive(['dungeons', 'dungeon_rooms']", 'loadCiteNpcs()']) {
+        assert.ok(page.includes(s), s);
+      }
+    });
+
+    it('every function that writes starts with nexusGate()', () => {
+      for (const fn of ['goDoor', 'setDoorMark', 'goBack', 'jumpTo', 'undoStep', 'saveQuickNotes', 'saveRoom', 'deleteRoom', 'saveDungeon', 'deleteDungeon']) {
+        const start = page.indexOf('async function ' + fn + '(');
+        assert.ok(start > 0, fn + ' missing');
+        const body = page.slice(start, page.indexOf('\n}\n', start));
+        assert.ok(body.includes('await nexusGate()'), fn + ' must call nexusGate');
+      }
+    });
+
+    it('does not redefine a nexus-utils export', () => {
+      for (const name of Object.keys(u)) {
+        assert.ok(!new RegExp('function ' + name + '\\(').test(page), name);
+      }
+    });
+
+    it('uses nexusConfirm, never confirm()', () => {
+      assert.ok(!/[^.\w]confirm\(/.test(page));
+    });
+
+    it('new tables are in setup, auth, realtime, restore and the add-on file', () => {
+      const add = read('sql/supabase_dungeon.sql');
+      for (const t of ['dungeons', 'dungeon_rooms']) {
+        assert.match(add, new RegExp('create table if not exists public\\.' + t + ' '));
+        assert.ok(read('sql/supabase_auth.sql').includes("'" + t + "'"), 'auth ' + t);
+        for (const f of ['sql/supabase_setup.sql', 'sql/supabase_atomic.sql']) {
+          const order = read(f).match(/v_order text\[\] := array\[([\s\S]*?)\];/)[1];
+          assert.ok(order.includes("'" + t + "'"), f + ' restore order ' + t);
+        }
+        assert.ok(read('js/nexus-demo.js').match(/DEMO_RESTORE_ORDER = \[[\s\S]*?\]/)[0].includes("'" + t + "'"));
+      }
+      assert.ok(add.includes('nexus_can_edit()'), 'add-on applies the editor policy when auth is installed');
+    });
+
+    it('row guard covers the new id references', () => {
+      const [row] = u.cleanDbRows([{ id: '_r', parent_id: '"><x>', dungeon_id: '_d', current_room_id: 'a b' }]);
+      assert.strictEqual(row.parent_id, null);
+      assert.strictEqual(row.current_room_id, null);
+      assert.strictEqual(row.dungeon_id, '_d');
+    });
+
+    it('the demo dungeon is consistent', () => {
+      const t = JSON.parse(read('demo/demo-data.json')).tables;
+      const ids = new Set(t.dungeon_rooms.map(r => r.id));
+      for (const d of t.dungeons) {
+        assert.ok(ids.has(d.current_room_id));
+        for (const id of d.trail) assert.ok(ids.has(id), 'trail ' + id);
+      }
+      for (const r of t.dungeon_rooms) {
+        if (r.parent_id) assert.ok(ids.has(r.parent_id), 'parent ' + r.parent_id);
+        for (const m of Object.values(r.doors || {})) if (m.to) assert.ok(ids.has(m.to), 'loop ' + m.to);
+      }
+      assert.strictEqual(u.dungeonFreeDoors(t.dungeon_rooms, '_none').length, 3);
+    });
   });
 });

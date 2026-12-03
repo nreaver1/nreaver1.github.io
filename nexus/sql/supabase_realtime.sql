@@ -19,7 +19,7 @@ begin
   foreach t in array array[
     'party_members', 'loot_items', 'treasury_currencies', 'treasury_ledger',
     'session_log', 'session_events', 'npcs', 'combat_options', 'campaign_library',
-    'nexus_settings'
+    'dungeons', 'dungeon_rooms', 'nexus_settings'
   ] loop
     if not exists (
       select 1 from pg_publication_tables

@@ -240,6 +240,53 @@ create trigger trg_campaign_library_updated
   before update on campaign_library
   for each row execute function set_updated_at();
 
+-- ── 7b. DUNGEON MAP ───────────────────────────────────────────
+-- Same as supabase_dungeon.sql. Rooms form a tree: each room has a
+-- left, center and right door; parent_id + door say which door of
+-- which room led here (kept by the app, no FK, so a snapshot can be
+-- restored in any row order). doors holds marks for doors that don't
+-- lead to a new room: { "left": { "mark": "locked" },
+-- "right": { "mark": "loop", "to": "<room id>" } }.
+create table if not exists dungeons (
+  id               text        primary key,
+  name             text        not null,
+  notes            text,
+  current_room_id  text,                          -- where the party stands
+  trail            jsonb       not null default '[]',  -- room ids, every step in order
+  created_at       timestamptz default now(),
+  updated_at       timestamptz default now()
+);
+
+alter table dungeons enable row level security;
+create policy "public_all" on dungeons for all using (true) with check (true);
+
+create trigger trg_dungeons_updated
+  before update on dungeons
+  for each row execute function set_updated_at();
+
+create table if not exists dungeon_rooms (
+  id          text        primary key,
+  dungeon_id  text        not null references dungeons(id) on delete cascade,
+  parent_id   text,                       -- room this one was entered from; null = entrance
+  door        text,                       -- left | center | right (of the parent)
+  step        int         not null default 1,  -- discovery order
+  name        text,
+  status      text        default '',     -- '' | safe | danger | loot | puzzle | npc | exit | dead_end
+  notes       text,
+  doors       jsonb       not null default '{}',
+  created_at  timestamptz default now(),
+  updated_at  timestamptz default now()
+);
+
+create index if not exists dungeon_rooms_dungeon_idx on dungeon_rooms(dungeon_id);
+
+alter table dungeon_rooms enable row level security;
+create policy "public_all" on dungeon_rooms for all using (true) with check (true);
+
+create trigger trg_dungeon_rooms_updated
+  before update on dungeon_rooms
+  for each row execute function set_updated_at();
+
 -- ── 8. ALL-OR-NOTHING SAVES ───────────────────────────────────
 -- Same as supabase_atomic.sql (see there for notes).
 -- A session row and its moments, saved together.
@@ -326,7 +373,8 @@ declare
   v_count int := 0;
   v_order text[] := array[
     'party_members', 'treasury_currencies', 'treasury_ledger', 'loot_items',
-    'combat_options', 'campaign_library', 'session_log', 'session_events', 'npcs'
+    'combat_options', 'campaign_library', 'session_log', 'session_events', 'npcs',
+    'dungeons', 'dungeon_rooms'
   ];
 begin
   if jsonb_typeof(p_tables) <> 'object' then
@@ -376,7 +424,7 @@ begin
   foreach t in array array[
     'party_members', 'loot_items', 'treasury_currencies', 'treasury_ledger',
     'session_log', 'session_events', 'npcs', 'combat_options', 'campaign_library',
-    'nexus_settings'
+    'dungeons', 'dungeon_rooms', 'nexus_settings'
   ] loop
     if not exists (
       select 1 from pg_publication_tables
