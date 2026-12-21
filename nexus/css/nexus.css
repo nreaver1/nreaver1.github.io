@@ -4473,7 +4473,11 @@ body.page-dungeon .loading-text { color: var(--violet); }
 @media (max-width: 980px) {
   .dg-layout { grid-template-columns: minmax(0, 1fr); }
   .dg-side, .dg-map-panel, .dg-rooms { min-width: 0; }
-  .dg-side { position: static; order: -1; }   /* doors first on phones: that's what you tap mid-session */
+  /* Doors first on phones (that's what you tap mid-session), then the map, then the steps */
+  .dg-side { display: contents; }
+  .dg-side > .dg-card { order: 2; min-width: 0; }
+  .dg-side > .dg-card:first-child { order: 0; }
+  .dg-map-panel { order: 1; }
   .dg-map-scroll { height: 60vh; }
   .dg-keys { display: none; }
 }
@@ -4481,3 +4485,15 @@ body.page-dungeon .loading-text { color: var(--violet); }
   .dg-doors { gap: 0.3rem; }
   .dg-door-btn { min-height: 64px; padding: 0.4rem; }
 }
+/* Fingers: taller targets, readable labels, and 16px fields (iPhones zoom in on anything smaller) */
+@media (max-width: 980px), (pointer: coarse) {
+  .page-dungeon .btn-sm { min-height: 42px; padding: 0.4rem 0.8rem; font-size: 0.7rem; }
+  .page-dungeon main .btn-ghost { color: var(--text); }
+  .page-dungeon main .btn-icon { min-width: 42px; min-height: 42px; opacity: 0.8; }
+  .page-dungeon input, .page-dungeon textarea, .page-dungeon select { font-size: 16px; }
+  .dg-door-mark { min-height: 42px; }
+  .dg-door-open .dg-door-to { color: var(--text); opacity: 0.75; }
+  .dg-room-actions, .dg-move-row { gap: 0.6rem; }
+}
+/* A move is being saved */
+.dg-saving .dg-door-btn, .dg-saving .dg-move-row .btn { opacity: 0.45; pointer-events: none; }

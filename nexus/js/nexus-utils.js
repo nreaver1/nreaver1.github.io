@@ -1099,6 +1099,21 @@ const DUNGEON_STATUS = {
 };
 const DUNGEON_TRAIL_MAX = 1000;
 
+/**
+ * dungeonMergeDraft(draft, saved) → the unsaved text to keep for a room, or
+ * null when the database already has it.
+ * draft = { text, base, sent }: what was typed, the notes it was typed over,
+ * and the last text sent (its reply may have been lost). If somebody else
+ * changed the notes meanwhile, both texts are kept.
+ */
+function dungeonMergeDraft(draft, saved) {
+  if (!draft || typeof draft.text !== 'string') return null;
+  const now = saved || '';
+  if (draft.text === now) return null;
+  if (now === (draft.base || '') || now === draft.sent || !now) return draft.text;
+  return draft.text ? `${now}\n${draft.text}` : null;
+}
+
 /** Display name: the room's own name, else "Room <step>". */
 function dungeonRoomLabel(room) {
   if (!room) return 'Unknown room';
@@ -1478,6 +1493,7 @@ if (typeof module !== 'undefined') {
     dungeonFreeDoors,
     dungeonNextStep,
     dungeonPruneTrail,
+    dungeonMergeDraft,
     dungeonPushTrail,
     dungeonDoorsWithout,
     dungeonVisitCounts,

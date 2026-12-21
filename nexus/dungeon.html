@@ -8,14 +8,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <script src="js/nexus-demo.js?v=26c00c6e"></script>
-  <script src="js/nexus-auth.js?v=d48892dc"></script>
+  <script src="js/nexus-auth.js?v=2867b531"></script>
   <script src="js/nexus-config.js?v=3eceb2f5"></script>
-  <script src="js/nexus-utils.js?v=3ebf81ca"></script>
+  <script src="js/nexus-utils.js?v=e79efb8c"></script>
   <script src="js/nexus-cite.js?v=29a8deb3"></script>
   <script src="js/nexus-live.js?v=16acaebe"></script>
   <link rel="icon" type="image/x-icon" href="assets/favicon.ico" />
   <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/nexus.css?v=5323cad5" />
+  <link rel="stylesheet" href="css/nexus.css?v=90029806" />
 </head>
 <body class="has-sidenav page-dungeon">
 
@@ -107,6 +107,7 @@ let tablesMissing = false;
 
 const DG_ACTIVE_KEY = 'nexus_dungeon_active';
 const DG_ZOOM_KEY   = 'nexus_dungeon_zoom';
+const DG_DRAFT_KEY  = NEXUS_DEMO ? 'nexus_dungeon_drafts_demo' : 'nexus_dungeon_drafts';
 
 // Map geometry (SVG units at zoom 1)
 const DG_NODE_W = 148, DG_NODE_H = 58, DG_COL = 172, DG_ROW = 112, DG_PAD = 36;
@@ -145,6 +146,7 @@ async function boot() {
   wireEvents();
   render();
   centerOnParty(false);
+  for (const id of Object.keys(noteDrafts)) scheduleNoteSave(id, 0);   // typed last time, never saved
 
   // Someone else's edits show up without a reload (js/nexus-live.js)
   nexusLive(['dungeons', 'dungeon_rooms'], async () => {
@@ -164,6 +166,7 @@ async function loadData(quiet) {
     ]);
     dungeons = dRows.map(d => ({ ...d, trail: dungeonPruneTrail(d.trail, []) }));
     rooms = rRows;
+    mergeNoteDrafts();
     tablesMissing = false;
   } catch(e) {
     if (quiet) throw e;
@@ -244,6 +247,9 @@ function render() {
   }
   const scroller = document.getElementById('dgMapScroll');
   const keep = scroller ? { left: scroller.scrollLeft, top: scroller.scrollTop } : null;
+  // Still typing notes when a save lands: put the cursor back afterwards
+  const typing = document.activeElement?.id === 'dgQuickNotes' ? document.activeElement : null;
+  const caret = typing ? { id: typing.dataset.id, from: typing.selectionStart, to: typing.selectionEnd } : null;
 
   body.innerHTML = `
     <div class="dg-layout">
@@ -278,6 +284,11 @@ function render() {
 
   const next = document.getElementById('dgMapScroll');
   if (keep && next) { next.scrollLeft = keep.left; next.scrollTop = keep.top; }
+  const box = document.getElementById('dgQuickNotes');
+  if (caret && box && box.dataset.id === caret.id) {
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(caret.from, caret.to);
+  }
 }
 
 function renderTabs() {
@@ -413,7 +424,7 @@ function roomPanelHtml(d) {
     <div class="dg-doors">${doors}</div>
     <div class="field">
       <label for="dgQuickNotes">Notes</label>
-      <textarea id="dgQuickNotes" data-cite data-id="${room.id}" rows="3" placeholder="Quick details — saved when you click away">${esc(room.notes || '')}</textarea>
+      <textarea id="dgQuickNotes" data-cite data-id="${room.id}" rows="3" placeholder="Quick details — saved as you type">${esc(noteText(room))}</textarea>
     </div>
     <div class="dg-move-row">
       <button class="btn btn-ghost btn-sm" data-action="go-back" ${here && here.parent_id ? '' : 'disabled'} title="Back to the room the party came from (B)">⤺ Back a room</button>
@@ -538,7 +549,9 @@ function wirePan() {
   let drag = null;
   document.addEventListener('pointerdown', e => {
     const sc = e.target.closest('#dgMapScroll');
-    if (!sc || e.button !== 0) return;
+    drag = null;
+    // Mouse only: touch scrolls the map natively, and a half-tracked touch would eat the next tap
+    if (!sc || e.button !== 0 || e.pointerType !== 'mouse') return;
     drag = { sc, x: e.clientX, y: e.clientY, left: sc.scrollLeft, top: sc.scrollTop, moved: false };
   });
   document.addEventListener('pointermove', e => {
@@ -563,6 +576,23 @@ function wirePan() {
 // ══════════════════════════════════════════════════════════════
 //  MOVING THE PARTY
 // ══════════════════════════════════════════════════════════════
+// One move at a time: a second tap while the first is saving (or landing on
+// the next room's door as it appears) would map a room nobody walked into.
+let moveBusy = false;
+async function oneMove(fn) {
+  if (moveBusy) return;
+  moveBusy = true;
+  document.body.classList.add('dg-saving');
+  const slow = setTimeout(() => {
+    if (!document.querySelector('.nxc-overlay')) showToast('Still saving — weak signal?');
+  }, 6000);
+  try { await fn(); }
+  finally {
+    clearTimeout(slow);
+    setTimeout(() => { moveBusy = false; document.body.classList.remove('dg-saving'); }, 350);
+  }
+}
+
 async function saveDungeonRow(d, changes) {
   await db.update('dungeons', d.id, changes);
   Object.assign(d, changes);
@@ -612,7 +642,10 @@ async function goDoor(door) {
     rooms.push({ ...room, created_at: new Date().toISOString() });
     if (dungeonDoorMark(from, door)) await clearDoorMark(from, door);
     await moveParty(room.id, { toast: `Mapped #${room.step} through the ${DUNGEON_DOOR_LABELS[door].toLowerCase()} door` });
-    setTimeout(() => document.getElementById('dgQuickNotes')?.focus(), 30);
+    // Keyboard users go straight to the notes; on a phone that would pop the keyboard up
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      setTimeout(() => document.getElementById('dgQuickNotes')?.focus(), 30);
+    }
   } catch(e) {
     console.error(e);
     showToast('Could not save the move — check your connection.');
@@ -697,20 +730,108 @@ async function reloadQuietly() {
 // ══════════════════════════════════════════════════════════════
 //  ROOMS — notes, edit, delete
 // ══════════════════════════════════════════════════════════════
-async function saveQuickNotes(el) {
-  const room = roomById(el.dataset.id);
-  if (!room || (room.notes || '') === el.value) return;
-  if (!(await nexusGate())) { el.value = room.notes || ''; return; }
-  try {
-    await db.update('dungeon_rooms', room.id, { notes: el.value });
-    room.notes = el.value;
-    showToast('Notes saved');
-    // Don't pull focus out of whatever field the user clicked into next
-    if (!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) render();
-  } catch(e) {
-    console.error(e);
-    showToast('Could not save the notes.');
+// Every keystroke goes into a draft that is also kept in localStorage, so
+// bad signal, a locked phone or a closed tab can't lose it. The draft is
+// saved after a pause in typing and retried until the database has it.
+let noteDrafts = {};           // roomId → { text, base, sent }
+const noteTimers = {};         // roomId → pending save
+const noteSaving = {};         // roomId → save in flight (promise)
+let noteFailToast = false;     // one warning per outage, not one per retry
+try { noteDrafts = JSON.parse(localStorage.getItem(DG_DRAFT_KEY)) || {}; } catch(e) {}
+
+function storeDrafts() {
+  try { localStorage.setItem(DG_DRAFT_KEY, JSON.stringify(noteDrafts)); } catch(e) {}
+}
+
+function noteText(room) {
+  return noteDrafts[room.id] ? noteDrafts[room.id].text : (room.notes || '');
+}
+
+function setNoteDraft(id, text) {
+  const room = roomById(id);
+  if (!room) return;
+  const d = noteDrafts[id] || { base: room.notes || '', sent: null };
+  noteDrafts[id] = { ...d, text };
+  storeDrafts();
+}
+
+function dropNoteDraft(id) {
+  clearTimeout(noteTimers[id]);
+  delete noteDrafts[id];
+  storeDrafts();
+}
+
+// After a load: forget drafts that were saved after all or whose room is gone
+function mergeNoteDrafts() {
+  for (const id of Object.keys(noteDrafts)) {
+    const room = roomById(id);
+    const text = room ? dungeonMergeDraft(noteDrafts[id], room.notes) : null;
+    if (text === null) delete noteDrafts[id];
+    else noteDrafts[id] = { text, base: room.notes || '', sent: noteDrafts[id].sent };
   }
+  storeDrafts();
+}
+
+function scheduleNoteSave(id, ms) {
+  clearTimeout(noteTimers[id]);
+  noteTimers[id] = setTimeout(() => flushNote(id), ms);
+}
+
+// Saves one draft; never prompts. Resolves true once the database has it.
+async function flushNote(id) {
+  await nexusAuthReady;
+  if (noteSaving[id]) await noteSaving[id];
+  clearTimeout(noteTimers[id]);
+  const room = roomById(id), draft = noteDrafts[id];
+  if (!room || !draft) return true;
+  if (draft.text === (room.notes || '')) { dropNoteDraft(id); return true; }
+  if (editingRoomId === id || !nexusAccessNow().canEdit) return false;   // the room modal saves its own copy
+  const text = draft.text;
+  draft.sent = text;
+  storeDrafts();
+  noteSaving[id] = (async () => {
+    try {
+      await db.update('dungeon_rooms', id, { notes: text });
+      room.notes = text;
+      noteFailToast = false;
+      const now = noteDrafts[id];
+      if (now && now.text !== text) {          // typed on while it was saving
+        noteDrafts[id] = { ...now, base: text };
+        storeDrafts();
+        scheduleNoteSave(id, 1200);
+      } else dropNoteDraft(id);
+      return true;
+    } catch(e) {
+      console.error(e);
+      if (!noteFailToast) showToast('Notes not saved yet — kept on this device, retrying.');
+      noteFailToast = true;
+      scheduleNoteSave(id, 5000);
+      return false;
+    }
+  })();
+  const ok = await noteSaving[id];
+  delete noteSaving[id];
+  return ok;
+}
+
+function flushAllNotes() {
+  for (const id of Object.keys(noteDrafts)) flushNote(id);
+}
+
+// Leaving the box: save now, and ask for sign-in if that's what is missing
+async function saveQuickNotes(el) {
+  const id = el.dataset.id;
+  const room = roomById(id);
+  if (!room || !noteDrafts[id]) return;
+  if (!(await nexusGate())) {
+    // Signed out: keep the text, it saves after signing in. Not an editor: put the notes back.
+    if (nexusAuthEmail()) { dropNoteDraft(id); el.value = room.notes || ''; }
+    return;
+  }
+  if (!(await flushNote(id))) return;
+  showToast('Notes saved');
+  // Don't pull focus out of whatever field the user clicked into next
+  if (!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) render();
 }
 
 function openRoomModal(id) {
@@ -723,7 +844,7 @@ function openRoomModal(id) {
   document.getElementById('rmName').placeholder = room.parent_id ? `Room ${room.step}` : 'Entrance';
   document.getElementById('rmStatus').innerHTML = Object.entries(DUNGEON_STATUS)
     .map(([k, v]) => `<option value="${k}"${(room.status || '') === k ? ' selected' : ''}>${v.icon} ${v.label}</option>`).join('');
-  document.getElementById('rmNotes').value = room.notes || '';
+  document.getElementById('rmNotes').value = noteText(room);
 
   // Entrance can't move; everything else can be re-hung under any room outside its own branch
   const isRoot = !room.parent_id;
@@ -783,8 +904,10 @@ async function saveRoom() {
   const btn = document.getElementById('btnSaveRoom');
   setLoading(btn, true);
   try {
+    if (noteSaving[room.id]) await noteSaving[room.id];   // an older copy must not land after this one
     await db.update('dungeon_rooms', room.id, changes);
     Object.assign(room, changes);
+    dropNoteDraft(room.id);
     // A door that now leads somewhere can't also be marked locked/loop
     if (newParent && dungeonDoorMark(newParent, changes.door)) await clearDoorMark(newParent, changes.door);
     closeModals();
@@ -917,7 +1040,9 @@ async function deleteDungeon() {
 function closeModals() {
   document.getElementById('roomModal').classList.remove('open');
   document.getElementById('dungeonModal').classList.remove('open');
+  const id = editingRoomId;
   editingRoomId = null;
+  if (id && noteDrafts[id]) scheduleNoteSave(id, 0);
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -936,10 +1061,10 @@ function wireEvents() {
       case 'delete-dungeon': deleteDungeon(); break;
       case 'select-room':    selectedId = id; render(); break;
       case 'show-party':     selectedId = null; render(); centerOnParty(true); break;
-      case 'move-here':      jumpTo(id); break;
-      case 'go-door':        goDoor(el.dataset.door); break;
-      case 'go-back':        goBack(); break;
-      case 'undo-step':      undoStep(); break;
+      case 'move-here':      oneMove(() => jumpTo(id)); break;
+      case 'go-door':        oneMove(() => goDoor(el.dataset.door)); break;
+      case 'go-back':        oneMove(goBack); break;
+      case 'undo-step':      oneMove(undoStep); break;
       case 'edit-room':      openRoomModal(id); break;
       case 'save-room':      saveRoom(); break;
       case 'delete-room':    deleteRoom(id); break;
@@ -959,6 +1084,11 @@ function wireEvents() {
     if (e.target.id === 'dgQuickNotes') saveQuickNotes(e.target);
   });
   document.addEventListener('input', e => {
+    if (e.target.id === 'dgQuickNotes') {
+      setNoteDraft(e.target.dataset.id, e.target.value);
+      scheduleNoteSave(e.target.dataset.id, 1200);
+      return;
+    }
     if (e.target.id !== 'dgRoomFilter') return;
     roomFilter = e.target.value;
     const pos = e.target.selectionStart;
@@ -971,6 +1101,9 @@ function wireEvents() {
       if (e.target.id === id) closeModals();
     });
   }
+  // Phone locked, app switched, or signal back
+  document.addEventListener('visibilitychange', flushAllNotes);
+  window.addEventListener('online', flushAllNotes);
   // Keyboard: arrows go through doors of the room in the panel, B = back, U = undo
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { closeModals(); return; }
@@ -986,9 +1119,9 @@ function wireEvents() {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) return;
     if (!activeDungeon()) return;
     const door = { ArrowLeft: 'left', ArrowUp: 'center', ArrowRight: 'right' }[e.key];
-    if (door) { e.preventDefault(); goDoor(door); }
-    else if (e.key === 'b' || e.key === 'B') goBack();
-    else if (e.key === 'u' || e.key === 'U') undoStep();
+    if (door) { e.preventDefault(); oneMove(() => goDoor(door)); }
+    else if (e.key === 'b' || e.key === 'B') oneMove(goBack);
+    else if (e.key === 'u' || e.key === 'U') oneMove(undoStep);
   });
   wirePan();
 }

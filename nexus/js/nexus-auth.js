@@ -79,6 +79,15 @@ function nexusAccess({ demo, authInstalled, role, siteLocked, adminFlag }) {
   return { mode: 'legacy', canEdit: !siteLocked || !!adminFlag, isGm: !!adminFlag };
 }
 
+/**
+ * Does this reply to a token refresh mean the sign-in is really over?
+ * Server errors, timeouts and rate limits don't: the session is kept and
+ * the refresh is tried again on the next call.
+ */
+function authRefreshRejected(status) {
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 // ── Browser session ───────────────────────────────────────────
 const NexusAuth = {
   url: null,
@@ -105,7 +114,11 @@ async function _refreshSession() {
     headers: { 'Content-Type': 'application/json', apikey: NexusAuth.key },
     body: JSON.stringify({ refresh_token: s.refresh_token }),
   });
-  if (!r.ok) { _saveSession(null); return; }   // revoked or expired: signed out
+  if (!r.ok) {
+    if (!authRefreshRejected(r.status)) throw new Error(`Sign-in refresh failed (${r.status})`);
+    _saveSession(null);   // revoked or expired: signed out
+    return;
+  }
   const data = await r.json();
   const claims = decodeJwtPayload(data.access_token) || {};
   _saveSession({
@@ -113,6 +126,7 @@ async function _refreshSession() {
     refresh_token: data.refresh_token,
     expires_at: data.expires_at || claims.exp,
     email: (claims.email || s.email || '').toLowerCase(),
+    role: s.role || null,
   });
 }
 
@@ -162,13 +176,21 @@ function nexusAuthInit(url, key) {
         NexusAuth.installed = true;
         return;
       }
+      if (r.status >= 500 || r.status === 429) throw new Error(`access check ${r.status}`);
       NexusAuth.installed = r.ok;               // 404 → supabase_auth.sql not run yet
       if (r.ok && email) {
         const rows = await r.json();
         NexusAuth.role = rows[0] ? rows[0].role : null;
+        if (NexusAuth.session) _saveSession({ ...NexusAuth.session, role: NexusAuth.role });
       }
     } catch (e) {
       console.info('[NEXUS] auth check failed, using defaults:', e.message);
+      // Bad signal while signed in: go by the role from last time. Only the
+      // UI reads it; the database still checks every write.
+      if (NexusAuth.session) {
+        NexusAuth.installed = true;
+        NexusAuth.role = NexusAuth.session.role || null;
+      }
     }
   })();
 }
@@ -202,5 +224,5 @@ async function nexusSignOut() {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { decodeJwtPayload, parseAuthRedirect, sessionNeedsRefresh, nexusAccess };
+  module.exports = { decodeJwtPayload, parseAuthRedirect, sessionNeedsRefresh, authRefreshRejected, nexusAccess };
 }

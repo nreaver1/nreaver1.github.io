@@ -10521,7 +10521,7 @@ describe('Sign-in', () => {
   const fs   = require('fs'), path = require('path');
   const base = path.join(__dirname, '..');
   const read = f => fs.readFileSync(path.join(base, f), 'utf8');
-  const { decodeJwtPayload, parseAuthRedirect, sessionNeedsRefresh, nexusAccess } = require('../js/nexus-auth.js');
+  const { decodeJwtPayload, parseAuthRedirect, sessionNeedsRefresh, authRefreshRejected, nexusAccess } = require('../js/nexus-auth.js');
 
   const b64url = o => Buffer.from(JSON.stringify(o)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const jwt = claims => `${b64url({ alg: 'HS256' })}.${b64url(claims)}.sig`;
@@ -10555,6 +10555,11 @@ describe('Sign-in', () => {
       assert.strictEqual(parseAuthRedirect(''), null);
       assert.strictEqual(parseAuthRedirect('#session-3'), null);
     });
+  });
+
+  it('authRefreshRejected: only a real refusal ends the session', () => {
+    for (const s of [400, 401, 403]) assert.strictEqual(authRefreshRejected(s), true);
+    for (const s of [408, 429, 500, 502, 503]) assert.strictEqual(authRefreshRejected(s), false);
   });
 
   describe('sessionNeedsRefresh', () => {
@@ -11403,6 +11408,16 @@ describe('Dungeon map', () => {
       assert.deepStrictEqual(pos._a, { x: 0.5, y: 0 });
     });
 
+    it('dungeonMergeDraft keeps unsaved notes and drops saved ones', () => {
+      const d = { text: 'new', base: 'old', sent: null };
+      assert.strictEqual(u.dungeonMergeDraft(d, 'old'), 'new');
+      assert.strictEqual(u.dungeonMergeDraft(d, 'new'), null);
+      assert.strictEqual(u.dungeonMergeDraft(d, 'theirs'), 'theirs\nnew');
+      assert.strictEqual(u.dungeonMergeDraft({ text: 'new more', base: 'old', sent: 'new' }, 'new'), 'new more');
+      assert.strictEqual(u.dungeonMergeDraft({ text: '', base: 'old', sent: null }, 'old'), '');
+      assert.strictEqual(u.dungeonMergeDraft(null, 'old'), null);
+    });
+
     it('a straight corridor stays one column wide', () => {
       const line = [room('_1', null, null, 1), room('_2', '_1', 'left', 2), room('_3', '_2', 'right', 3), room('_4', '_3', 'left', 4)];
       const { pos, cols } = u.dungeonLayout(line);
@@ -11439,6 +11454,11 @@ describe('Dungeon map', () => {
         const body = page.slice(start, page.indexOf('\n}\n', start));
         assert.ok(body.includes('await nexusGate()'), fn + ' must call nexusGate');
       }
+    });
+
+    it('moves only run through oneMove, so a double tap cannot map two rooms', () => {
+      assert.ok(!/(break|;|:)\s*(goDoor|goBack|undoStep|jumpTo)\(/.test(page.slice(page.indexOf('function wireEvents'))));
+      assert.strictEqual((page.match(/oneMove\(/g) || []).length, 8);
     });
 
     it('does not redefine a nexus-utils export', () => {
