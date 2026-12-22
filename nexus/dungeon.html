@@ -425,6 +425,7 @@ function roomPanelHtml(d) {
     <div class="field">
       <label for="dgQuickNotes">Notes</label>
       <textarea id="dgQuickNotes" data-cite data-id="${room.id}" rows="3" placeholder="Quick details — saved as you type">${esc(noteText(room))}</textarea>
+      <button class="btn btn-cyan btn-sm" data-action="save-notes" data-loading-text="Saving…" style="align-self:flex-end;margin-top:.4rem">Save notes</button>
     </div>
     <div class="dg-move-row">
       <button class="btn btn-ghost btn-sm" data-action="go-back" ${here && here.parent_id ? '' : 'disabled'} title="Back to the room the party came from (B)">⤺ Back a room</button>
@@ -818,20 +819,25 @@ function flushAllNotes() {
   for (const id of Object.keys(noteDrafts)) flushNote(id);
 }
 
-// Leaving the box: save now, and ask for sign-in if that's what is missing
-async function saveQuickNotes(el) {
+// Leaving the box or pressing Save (btn): save now, and ask for sign-in if that's what is missing
+async function saveQuickNotes(el, btn = null) {
   const id = el.dataset.id;
   const room = roomById(id);
-  if (!room || !noteDrafts[id]) return;
+  if (!room) return;
+  if (!noteDrafts[id]) { if (btn) showToast('Notes already saved'); return; }
   if (!(await nexusGate())) {
     // Signed out: keep the text, it saves after signing in. Not an editor: put the notes back.
     if (nexusAuthEmail()) { dropNoteDraft(id); el.value = room.notes || ''; }
     return;
   }
-  if (!(await flushNote(id))) return;
+  if (btn) noteFailToast = false;   // asked for: say so if it fails again
+  setLoading(btn, true);
+  let ok = false;
+  try { ok = await flushNote(id); } finally { setLoading(btn, false); }
+  if (!ok) return;
   showToast('Notes saved');
-  // Don't pull focus out of whatever field the user clicked into next
-  if (!/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) render();
+  // Don't pull focus out of whatever field the user clicked into next (render keeps the notes caret)
+  if (document.activeElement === el || !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')) render();
 }
 
 function openRoomModal(id) {
@@ -1067,6 +1073,7 @@ function wireEvents() {
       case 'undo-step':      oneMove(undoStep); break;
       case 'edit-room':      openRoomModal(id); break;
       case 'save-room':      saveRoom(); break;
+      case 'save-notes':     saveQuickNotes(document.getElementById('dgQuickNotes'), el); break;
       case 'delete-room':    deleteRoom(id); break;
       case 'delete-room-modal': deleteRoom(editingRoomId); break;
       case 'close-modals':   closeModals(); break;
@@ -1079,6 +1086,10 @@ function wireEvents() {
   document.addEventListener('change', e => {
     if (e.target.matches('.dg-door-mark')) setDoorMark(e.target.dataset.door, e.target.value);
     if (e.target.id === 'rmParent') fillDoorSelect();
+  });
+  // Keep focus in the notes box while Save is pressed, so the click-away save doesn't run too
+  document.addEventListener('mousedown', e => {
+    if (e.target.closest('[data-action="save-notes"]')) e.preventDefault();
   });
   document.addEventListener('focusout', e => {
     if (e.target.id === 'dgQuickNotes') saveQuickNotes(e.target);
